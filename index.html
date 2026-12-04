@@ -32,6 +32,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .top{background:var(--co);color:#fff;padding:12px max(4vw,14px);display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:20}
 .top h1{font-size:20px;flex:1 1 auto}
 .top .st{font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gst{border:0;color:inherit;cursor:pointer;font:inherit;font-size:13px}.gst.off{background:#b4231a}.gst.sync{background:rgba(255,255,255,.32)}
 .pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 10px;font-size:13px;background:rgba(255,255,255,.16);white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;background:#7dffa8}.off .dot{background:#ffb4a8}
 nav.tabs{display:flex;gap:4px;padding:6px max(4vw,10px);background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:52px;z-index:19}
@@ -56,7 +57,7 @@ main{max-width:940px;margin:0 auto;padding:18px max(4vw,14px) 90px}
 </style>
 <header class="top" id="top">
   <h1>Saisie Tracker hors ligne</h1>
-  <div class="st"><span class="pill" id="net"><span class="dot"></span><span id="netT">En ligne</span></span><span class="pill" id="cnt">0 enregistrement</span></div>
+  <div class="st"><span class="pill" id="net"><span class="dot"></span><span id="netT">En ligne</span></span><span class="pill" id="cnt">0 enregistrement</span><button class="pill gst" id="gst" type="button" hidden>Drive</button></div>
 </header>
 <nav class="tabs" id="tabs">
   <button data-v="home" aria-current="true">Programmes</button>
@@ -168,7 +169,7 @@ const links=()=>S.links||DEFAULT_LINKS;
 const opts=id=>{const o=OS[id]||[];return o.length?o:(S.bigOs[id]||[])};
 const optPairs=id=>opts(id).map(x=>{const i=x.indexOf('|');return i<0?[x,x]:[x.slice(0,i),x.slice(i+1)]});
 const cleanLabel=n=>String(n||'').trim().replace(/^(MVE|MPOX|VAD|EIR|ETC|GEN)[ _-]*((N|FS|FC)[ _-]+)?/i,'').replace(/^\d{3}\s*/,'').replace(/^MVE-FS-/,'').trim()||String(n||'').trim();
-function buildCfg(c){CFG=c;PROG={};ATT={};DE={};OS=c.o;
+function buildCfg(c){CFG=c;TDEF=null;PROG={};ATT={};DE={};OS=c.o;
  for(const p of c.p){PROG[p.id]=p;p.short=SHORT[p.id]||p.n.slice(0,22);
   for(const a of p.a)ATT[a[0]]={id:a[0],n:a[1],vt:a[2],os:a[3]||'',req:!!a[4],uniq:!!a[5]};
   for(const s of p.s){s.prog=p.id;for(const d of s.d)DE[d[0]]={id:d[0],n:d[1],vt:d[2],os:d[3]||'',req:!!d[4]}}}}
@@ -176,7 +177,7 @@ const pinfo=pid=>LOGIC?.info?.[pid]||{};
 const progOus=pid=>{const a=pinfo(pid).ou;return a&&a.length?new Set(a):null};
 async function loadState(){const s=await get('kv','settings');if(s)S=Object.assign(S,s);const big=await get('kv','bigOs');if(big)S.bigOs=big;return await get('kv','config')}
 const saveSettings=()=>{const {bigOs,...rest}=S;return put('kv','settings',rest)};
-async function refresh(){RECS=await all('records');EVTS=await all('events');$('#cnt').textContent=RECS.length+(RECS.length>1?' dossiers':' dossier');exportNag()}
+async function refresh(){RECS=await all('records');EVTS=await all('events');$('#cnt').textContent=RECS.length+(RECS.length>1?' dossiers':' dossier');exportNag();gBadge();gSoon()}
 
 /* ================= affichage des valeurs ================= */
 function showVal(f,v){if(v==null||v==='')return '';if(f.os){const m=new Map(optPairs(f.os));return String(v).split(',').map(x=>m.get(x)??x).join(', ')}
@@ -312,9 +313,9 @@ function exportNag(){const n=RECS.filter(r=>!S.lastExport||r.updatedAt>S.lastExp
 /* ================= accueil ================= */
 function vHome(a){
  a.innerHTML=`<section class="hero"><h2>Saisir sans réseau, exporter vers Excel</h2><p class="mut" style="margin:0">Agent : <b>${esc(S.agent||'non renseigné')}</b> · Unité par défaut : <b>${esc(ouName(S.ou)||'non choisie')}</b> · Règles DHIS2 : <b>${LOGIC?LOGIC.r.length+' actives':'non chargées'}</b></p>
- <div class="row"><button class="btn s" id="hGuide">Quelle fiche ouvrir ?</button><button class="btn s" id="hSet">Régler agent, unité, code PIN</button><button class="btn s" id="hExp">Exporter une période</button></div></section>
+ <div class="row"><button class="btn s" id="hGuide">Quelle fiche ouvrir ?</button><button class="btn s" id="hSet">Régler agent, unité, code PIN</button><button class="btn s" id="hExp">Exporter une période</button><label class="btn s" style="cursor:pointer">Charger des données Excel nettoyées<input type="file" accept=".xlsx" id="hImp" hidden></label></div></section>
  <div class="grid">${CFG.p.map(p=>{const n=RECS.filter(r=>r.program===p.id).length;const e=EVTS.filter(x=>x.program===p.id).length;const noOu=LOGIC&&!progOus(p.id);return `<button class="prog" data-p="${p.id}"><b>${p.ev?e:n}</b><span class="t">${esc(p.n)}</span><span class="mut small">${p.ev?'Fiche simple (programme d’événements, sans dossier)':esc(p.te)+' · '+p.s.length+' étape(s) · '+e+' événement(s)'}</span>${noOu?'<span class="warnTag">Non assigné aux unités de la ZS dans DHIS2</span>':''}</button>`}).join('')}</div>`;
- a.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>go({v:'list',p:b.dataset.p}));$('#hSet').onclick=()=>go({v:'settings'});$('#hExp').onclick=()=>go({v:'export'});$('#hGuide').onclick=()=>go({v:'guide'})}
+ a.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>go({v:'list',p:b.dataset.p}));$('#hSet').onclick=()=>go({v:'settings'});$('#hExp').onclick=()=>go({v:'export'});$('#hGuide').onclick=()=>go({v:'guide'});$('#hImp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)await runImport(await f.arrayBuffer(),f.name)}}
 
 /* ================= liste ================= */
 function vList(a){const p=PROG[VIEW.p];let q='';
@@ -342,6 +343,7 @@ async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'}
  <p class="mut small">${esc(p.n)} · ${esc(ouName(r.ou))} · inscrit le ${esc(r.enrolledAt)} · saisi par ${esc(r.agent||'—')}</p>
  <dl class="kv">${p.a.filter(x=>r.attrs[x[0]]).map(x=>`<dt>${esc(cleanLabel(x[1]))}</dt><dd>${esc(showVal(ATT[x[0]],r.attrs[x[0]]))}</dd>`).join('')}</dl>
  ${(()=>{const all=[...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r).map(q=>({...q,ev:e})))];if(!all.length)return '<p class="small" style="color:var(--ok)">Contrôle qualité : aucune anomalie.</p>';return `<div class="qcbox"><b>Contrôle qualité : ${qcLevel(all)}</b> (${all.length} anomalie${all.length>1?'s':''})<ul>${all.map(q=>`<li class="${q.lvl==='err'?'err':'wrn'}">${q.ev?esc(PROG[r.program].s.find(s=>s.id===q.ev.stage)?.n+' du '+q.ev.date)+' · ':''}${esc(qcText(q))}</li>`).join('')}</ul></div>`})()}
+ ${histHtml([r,...EVTS.filter(e=>e.tei===r.uid)])}
  <div class="row" style="margin-top:12px"><button class="btn s" id="edit">Modifier l'inscription</button><button class="btn s d" id="delR">Supprimer</button></div><div id="ph"></div></div>
  ${p.s.map(s=>{const es=EVTS.filter(e=>e.tei===r.uid&&e.stage===s.id).sort((x,y)=>y.date.localeCompare(x.date));const hid=ru.hideStage.has(s.id);const can=!hid&&(s.r||!es.length);
   return `<div class="card ${hid&&!es.length?'dim':''}"><div class="row" style="justify-content:space-between"><h3 style="font-size:18px">${esc(s.n)} <span class="mut small">${s.r?'(répétable)':''}</span></h3>${can?`<button class="btn s p" data-ns="${s.id}">+ Ajouter</button>`:hid?'<span class="small mut">Étape masquée par les règles du programme</span>':''}</div>
@@ -350,7 +352,7 @@ async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'}
  $('#back').onclick=()=>go({v:'list',p:p.id});if(parent)$('#toParent').onclick=e=>{e.preventDefault();go({v:'rec',r:parent.uid})};
  $('#edit').onclick=()=>go({v:'form',p:p.id,kind:'tei',r:r.uid});
  $('#delR').onclick=async()=>{const n=EVTS.filter(e=>e.tei===r.uid).length;const nk=RECS.filter(c=>c.parent===r.uid).length;if(!await confirmBox(`Supprimer définitivement ce dossier, ses ${n} événement(s) et ses photos de cet appareil ?${nk?' Les '+nk+' dossier(s) liés seront conservés mais détachés.':''}`,'Supprimer'))return;
-  for(const e of EVTS.filter(e=>e.tei===r.uid)){for(const ph of e.photos||[])await del('photos',ph);await del('events',e.uid)}for(const ph of r.photos||[])await del('photos',ph);
+  for(const e of EVTS.filter(e=>e.tei===r.uid)){for(const ph of e.photos||[])await del('photos',ph);await del('events',e.uid);await gTomb(e.uid)}await gTomb(r.uid);for(const ph of r.photos||[])await del('photos',ph);
   for(const c of RECS.filter(c=>c.parent===r.uid)){c.parent='';c.linkId='';c.updatedAt=nowIso();await put('records',c.uid,c)}await del('records',r.uid);await refresh();toast('Dossier supprimé');go({v:'list',p:p.id},{force:true})};
  a.querySelectorAll('[data-ns]').forEach(b=>b.onclick=()=>go({v:'form',p:p.id,kind:'evt',stage:b.dataset.ns,r:r.uid}));
  a.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const e=EVTS.find(x=>x.uid===b.dataset.e);go({v:'form',p:p.id,kind:'evt',stage:e.stage,r:r.uid,e:e.uid})});
@@ -358,9 +360,11 @@ async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'}
  a.querySelectorAll('[data-nk]').forEach(b=>b.onclick=()=>{const l=links().find(x=>x.id===b.dataset.nk);go({v:'form',p:l.child,kind:'tei',parent:r.uid,linkId:l.id})});
  a.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>go({v:'rec',r:b.dataset.r}));
  drawPhotos($('#ph'),r.photos||[],async id=>{r.photos=r.photos.filter(x=>x!==id);r.updatedAt=nowIso();await put('records',r.uid,r);await del('photos',id);await refresh();render()})}
+function histHtml(items){const hs=items.flatMap(x=>(x.hist||[]).map(h=>({...h,ev:x.stage?x:null}))).sort((a,b)=>b.at.localeCompare(a.at));if(!hs.length)return '';
+ return `<details class="small" style="margin-top:10px"><summary>Traces d’import et de consolidation (${hs.length})</summary><ul style="padding-left:18px">${hs.slice(0,25).map(h=>`<li><b>${esc(fmtDt(h.at))}</b> · ${esc(h.act)}${h.ev?' · '+esc(PROG[h.ev.program]?.s.find(s=>s.id===h.ev.stage)?.n||'')+' du '+esc(h.ev.date):''} · ${esc(h.src)}${h.row?' ('+esc(h.row)+')':''}${h.by?' · par '+esc(h.by):''}${h.ch&&h.ch.length?'<br><span class="mut">'+esc(chText(null,h.ch))+'</span>':''}</li>`).join('')}</ul></details>`}
 async function drawPhotos(el,ids,onDel){if(!el)return;if(!ids.length){el.innerHTML='';return}const urls=[];for(const id of ids){const ph=await get('photos',id);if(ph)urls.push([id,URL.createObjectURL(ph.blob),ph])}
  el.innerHTML=`<p class="small mut" style="margin:14px 0 6px">Fiches scannées</p><div class="thumbs">${urls.map(([id,u])=>`<img src="${u}" alt="Fiche scannée" data-ph="${id}">`).join('')}</div>`;
- el.querySelectorAll('[data-ph]').forEach(im=>im.onclick=async()=>{const ph=urls.find(x=>x[0]===im.dataset.ph);const r=await dialog(`<img src="${ph[1]}" style="width:100%;border-radius:8px" alt="Fiche"><p class="small mut">Scannée le ${esc((ph[2].at||'').slice(0,10))}</p>${ph[2].text?`<details><summary class="small">Texte lu</summary><pre class="ocr">${esc(ph[2].text)}</pre></details>`:''}`,onDel?[['Supprimer la photo','del','d'],['Fermer',0]]:[['Fermer',0]]);
+ el.querySelectorAll('[data-ph]').forEach(im=>im.onclick=async()=>{const ph=urls.find(x=>x[0]===im.dataset.ph);const r=await dialog(`<img src="${ph[1]}" style="width:100%;border-radius:8px" alt="Fiche"><p class="small mut">Scannée le ${esc((ph[2].at||'').slice(0,10))}${GLINKS[ph[0]]?` · <a href="${esc(GLINKS[ph[0]].link)}" target="_blank" rel="noopener">copie archivée dans Google Drive</a>`:gWs()?' · pas encore archivée dans Drive':''}</p>${ph[2].text?`<details><summary class="small">Texte lu</summary><pre class="ocr">${esc(ph[2].text)}</pre></details>`:''}`,onDel?[['Supprimer la photo','del','d'],['Fermer',0]]:[['Fermer',0]]);
   if(r==='del'&&onDel&&await confirmBox('Supprimer cette photo de fiche ?','Supprimer'))onDel(ph[0])})}
 
 /* ================= formulaire ================= */
@@ -422,7 +426,7 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';let r=VIEW.r?
  $('#back').onclick=()=>p.ev?go({v:'list',p:p.id}):VIEW.r?go({v:'rec',r:VIEW.r}):parent?go({v:'rec',r:parent.uid}):go({v:'list',p:p.id});
  const exist=(isT?r?.photos:ev?.photos)||[];drawPhotos($('#ph'),exist);
  $('#scan').onchange=$('#scan2').onchange=e=>{const fl=e.target.files[0];e.target.value='';if(fl){DIRTY=true;scanSheet(fl,fields.filter(f=>!RU||!RU.hide.has(f.id)),pre,()=>apply(),p.id+':'+(isT?'':st.id))}};
- if($('#delE'))$('#delE').onclick=async()=>{if(!await confirmBox('Supprimer cet événement et ses photos de cet appareil ?','Supprimer'))return;for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);if(p.ev)await del('records',r.uid);await refresh();p.ev?go({v:'list',p:p.id},{force:true}):go({v:'rec',r:r.uid},{force:true})};
+ if($('#delE'))$('#delE').onclick=async()=>{if(!await confirmBox('Supprimer cet événement et ses photos de cet appareil ?','Supprimer'))return;for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);await gTomb(ev.uid);if(p.ev)await del('records',r.uid);await refresh();p.ev?go({v:'list',p:p.id},{force:true}):go({v:'rec',r:r.uid},{force:true})};
  $('#frm').onsubmit=async e=>{e.preventDefault();apply();a.querySelectorAll('.verr').forEach(x=>x.remove());let bad=null;const out={};const futOk=new Set(info.fut||[]);
   const mark=(f,msg)=>{const host=a.querySelector(`.fld[data-fid="${f.id}"]`);if(host){host.querySelector('.rmsg').insertAdjacentHTML('afterbegin',`<div class="err verr">${esc(msg)}</div>`);host.closest('.sec')?.classList.remove('closed')}bad=bad||host};
   for(const f of fields){if(RU.hide.has(f.id))continue;const v=readField(f,pre);const er=validate(f,v,{futOk});if(v&&!er)out[f.id]=v;
@@ -626,7 +630,7 @@ function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.
  <label class="f"><span class="l">Valeurs des listes</span><select class="i" id="vmode"><option value="label">Libellés (lecture)</option><option value="code">Codes DHIS2 (réimport)</option></select></label></div>
  <div class="f"><span class="l" style="font-weight:500">Programmes</span><div class="chk">${CFG.p.map(p=>`<label><input type="checkbox" name="pp" value="${p.id}" checked>${esc(p.short)}</label>`).join('')}</div></div>
  <p class="small mut" id="prev"></p><div class="row"><button class="btn p" id="xl">Télécharger le fichier Excel</button><button class="btn" id="js">Export DHIS2 (JSON Tracker)</button></div><p class="small mut">Dernier export : ${S.lastExport?esc(new Date(S.lastExport).toLocaleString('fr-FR')):'jamais'}</p></div>
- <div class="card"><h3 style="font-size:18px">Importer un fichier Excel de l'application</h3><p class="small mut">Fusionne les données d'un autre appareil. En cas de doublon, la version modifiée le plus récemment est gardée.</p><label class="btn" style="cursor:pointer">Choisir un fichier .xlsx<input type="file" accept=".xlsx" id="imp" hidden></label><p class="small" id="impR"></p></div>
+ <div class="card"><h3 style="font-size:18px">Charger des données Excel nettoyées</h3><p class="small mut">Fichier exporté par l’application (ou depuis la feuille de consolidation), corrigé dans Excel. L’application montre d’abord ce qui sera ajouté, fusionné ou en conflit, puis trace chaque ajout et correction : historique de chaque dossier, journal de l’espace partagé et feuille « Traces d’import » ajoutée au fichier nettoyé.</p><label class="btn p" style="cursor:pointer">Charger un fichier .xlsx nettoyé<input type="file" accept=".xlsx" id="imp" hidden></label><p class="small" id="impR"></p></div>
  <div class="card"><h3 style="font-size:18px">Sauvegarde complète</h3><p class="small mut">Copie intégrale (dossiers, événements, liens, textes OCR) au format JSON. Les photos n'y sont pas incluses.</p><div class="row"><button class="btn" id="bk">Télécharger la sauvegarde</button><label class="btn" style="cursor:pointer">Restaurer<input type="file" accept=".json" id="rs" hidden></label></div></div>`;
  const sel=()=>{const d1=$('#d1').value,d2=$('#d2').value,b=$('#basis').value;const ps=new Set([...document.querySelectorAll('input[name=pp]:checked')].map(x=>x.value));
   const k=x=>b==='created'?x.createdAt.slice(0,10):b==='updated'?x.updatedAt.slice(0,10):(x.date||x.enrolledAt);const inP=x=>(!d1||k(x)>=d1)&&(!d2||k(x)<=d2);
@@ -640,8 +644,8 @@ function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.
   if(nErr&&!await confirmBox(`${nErr} dossier(s) ou événement(s) ont des erreurs de qualité non corrigées : DHIS2 risque de les refuser ou d’enregistrer des données fausses. Exporter quand même ?`,'Exporter'))return;
   if(warn&&!await confirmBox(`${warn} dossier(s) sont rattachés à une unité non assignée au programme dans DHIS2 : l’import les refusera. Exporter quand même ?`,'Exporter'))return;
   if(await saveFile(`dhis2_tracker_${s.d1}_${s.d2}.json`,new Blob([JSON.stringify(pl,null,1)],{type:'application/json'})))done()};
- $('#imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f){$('#impR').textContent='Lecture…';try{$('#impR').textContent=await importXlsx(f)}catch(er){$('#impR').textContent='Import impossible : '+er.message}}};
- $('#bk').onclick=async()=>{const ph=await all('photos');if(await saveFile(`sauvegarde_tracker_${today()}.json`,new Blob([JSON.stringify({v:2,at:nowIso(),settings:{agent:S.agent,ou:S.ou,links:S.links},records:RECS,events:EVTS,ocr:ph.map(p=>({id:p.id,at:p.at,text:p.text}))})],{type:'application/json'})))done()};
+ $('#imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f){$('#impR').textContent='Lecture…';try{const r=await runImport(await f.arrayBuffer(),f.name);if($('#impR'))$('#impR').textContent=r?'Import terminé : '+r.det+'.':''}catch(er){if($('#impR'))$('#impR').textContent='Import impossible : '+er.message}}};
+ $('#bk').onclick=async()=>{const ph=await all('photos');const bb=new Blob([JSON.stringify({v:2,at:nowIso(),settings:{agent:S.agent,ou:S.ou,links:S.links},records:RECS,events:EVTS,ocr:ph.map(p=>({id:p.id,at:p.at,text:p.text}))})],{type:'application/json'});if(gWs())gQueue(['Sauvegardes'],`sauvegarde_tracker_${today()}_${S.deviceId}.json`,bb);if(await saveFile(`sauvegarde_tracker_${today()}.json`,bb))done()};
  $('#rs').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const j=JSON.parse(await f.text());if(!Array.isArray(j.records))throw 0;let n=0;
   for(const r of j.records){if(!r.uid||!r.program||!PROG[r.program])continue;const o=RECS.find(x=>x.uid===r.uid);if(!o||o.updatedAt<r.updatedAt){await put('records',r.uid,{...r,photos:o?.photos||[]});n++}}
   for(const ev of j.events||[]){if(!ev.uid||!ev.tei)continue;const o=EVTS.find(x=>x.uid===ev.uid);if(!o||o.updatedAt<ev.updatedAt){await put('events',ev.uid,{...ev,photos:o?.photos||[]});n++}}await refresh();toast(n+' élément(s) restauré(s)');render()}catch(er){toast('Fichier de sauvegarde illisible')}}}
@@ -652,18 +656,20 @@ const QC_COLS=['Qualité des données','Nb anomalies','Anomalies détectées'];
 const TECH=['_uid','_enrollment','_parent_uid','_lien','_ou_uid','_tei_uid','_cree_iso','_modifie_iso'];
 const FILL=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c},bgColor:{argb:c}});
 const C_ERR='FFFDE2E1',C_WARN='FFFFF1D2',C_CELL='FFF3A39E',C_OK='FFE3F4E8',C_HEAD='FF1240E0';
-function addSheet(wb,name,meta,fieldCols,rows,summary,dict,ctxLabel){
- /* meta : en-têtes fixes ; fieldCols : [{h,fid}] ; rows : [{meta:[],vals:[],iss:[],who}] */
- const ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:1,xSplit:0}]});
- const hdr=[...meta,...QC_COLS,...fieldCols.map(c=>c.h)];const qc0=meta.length;const fc0=qc0+QC_COLS.length;
- const letterOf={};fieldCols.forEach((c,i)=>{if(c.fid&&!(c.fid in letterOf))letterOf[c.fid]=colL(fc0+i)});
+function addSheet(wb,t,summary,dict){
+ const ws=wb.addWorksheet(t.name,{views:[{state:'frozen',ySplit:1,xSplit:0}]});
+ const hdr=t.hdr;const qc0=t.meta.length;const fc0=qc0+QC_COLS.length;const sc=t.meta.indexOf('Fiche scannée');
+ const letterOf={};t.fieldCols.forEach((c,i)=>{if(c.fid&&!(c.fid in letterOf))letterOf[c.fid]=colL(fc0+i)});
  ws.addRow(hdr);const usedCols=new Set();
- rows.forEach((r,ri)=>{const lv=qcLevel(r.iss);const txt=r.iss.map(q=>{const L=q.f&&letterOf[q.f];if(L)usedCols.add(L);return (L?'Col '+L+' · ':'Fiche · ')+qcText(q)}).join('\n');
-  ws.addRow([...r.meta,lv,r.iss.length,txt,...r.vals]);
-  r.iss.forEach(q=>summary.push([name,ri+2,r.who,q.f?fLabel(q.f):'(fiche)',q.f&&letterOf[q.f]?letterOf[q.f]+(ri+2):'',q.lvl==='err'?'Erreur':'À vérifier',q.t,q.m||'']))});
- const n=rows.length+1;const last=colL(hdr.length-1);const qL=colL(qc0),aL=colL(qc0+2);
+ t.rows.forEach((r,ri)=>{r.iss.forEach(q=>{const L=q.f&&letterOf[q.f];if(L)usedCols.add(L)});
+  const row=ws.addRow([...r.meta,qcLevel(r.iss),r.iss.length,anomText(r.iss,letterOf),...r.vals]);
+  if(sc>=0){const ls=rowLinks(r);const c=row.getCell(sc+1),c2=row.getCell(sc+2);
+   if(ls.length){c.value={text:'Ouvrir la fiche scannée',hyperlink:ls[0]};c.font={color:{argb:'FF1240E0'},underline:true}}else if(r.ph.length)c.value='Sur l’appareil (pas encore archivée dans Drive)';
+   if(ls.length===2){c2.value={text:'Ouvrir le 2e scan',hyperlink:ls[1]};c2.font={color:{argb:'FF1240E0'},underline:true}}else if(ls.length>2)c2.value=ls.slice(1).join('\n')}
+  r.iss.forEach(q=>summary.push([t.name,ri+2,r.who,q.f?fLabel(q.f):'(fiche)',q.f&&letterOf[q.f]?letterOf[q.f]+(ri+2):'',q.lvl==='err'?'Erreur':'À vérifier',q.t,q.m||'']))});
+ const n=t.rows.length+1;const last=colL(hdr.length-1);const qL=colL(qc0),aL=colL(qc0+2);
  ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD);c.alignment={vertical:'middle',wrapText:true}});ws.getRow(1).height=34;
- hdr.forEach((h,i)=>{const col=ws.getColumn(i+1);col.width=i===qc0+2?60:Math.min(36,Math.max(11,String(h).length+2));if(TECH.includes(h))col.hidden=true});
+ hdr.forEach((h,i)=>{const col=ws.getColumn(i+1);col.width=i===qc0+2?60:i===sc?26:Math.min(36,Math.max(11,String(h).length+2));if(TECH.includes(h))col.hidden=true});
  ws.getColumn(qc0+3).alignment={wrapText:true,vertical:'top'};
  for(let r=2;r<=n;r++)ws.getCell(qL+r).dataValidation={type:'list',allowBlank:true,formulae:['"OK,À vérifier,Erreur"'],showErrorMessage:true,errorTitle:'Valeur non prévue',error:'Choisir OK, À vérifier ou Erreur'};
  ws.autoFilter={from:'A1',to:last+'1'};
@@ -673,61 +679,323 @@ function addSheet(wb,name,meta,fieldCols,rows,summary,dict,ctxLabel){
    {type:'expression',priority:pr++,formulae:[`$${qL}2="Erreur"`],style:{fill:FILL(C_ERR)}},
    {type:'expression',priority:pr++,formulae:[`$${qL}2="À vérifier"`],style:{fill:FILL(C_WARN)}}]});
   ws.addConditionalFormatting({ref:`${qL}2:${qL}${n}`,rules:[{type:'expression',priority:pr++,formulae:[`$${qL}2="OK"`],style:{fill:FILL(C_OK),font:{bold:true,color:{argb:'FF0F7A3D'}}}},{type:'expression',priority:pr++,formulae:[`$${qL}2="Erreur"`],style:{font:{bold:true,color:{argb:'FF9B1C14'}}}}]})}
- fieldCols.forEach((c,i)=>{if(c.fid){const f=ATT[c.fid]||DE[c.fid];dict.push([name,c.h,colL(fc0+i),c.fid,f?.vt||'',f?.os?(CFG.on?.[f.os]||f.os):'',ctxLabel])}});
+ t.fieldCols.forEach((c,i)=>{const f=ATT[c.fid]||DE[c.fid];dict.push([t.name,c.h,colL(fc0+i),c.fid,f?.vt||'',f?.os?(CFG.on?.[f.os]||f.os):'',t.ctx])});
  return ws}
 async function exportExcel(rc,ev,mode,fname){if(!window.ExcelJS){toast('Module Excel non chargé');return false}
- const wb=new ExcelJS.Workbook();wb.creator='Saisie Tracker hors ligne';wb.created=new Date();const used=new Set();const summary=[];const dict=[];
- const info=wb.addWorksheet(sheetName('Infos',used));
- for(const pid of [...new Set(rc.map(r=>r.program))]){const p=PROG[pid];const rs=rc.filter(r=>r.program===pid);
-  const meta=['_uid','_enrollment','_parent_uid','_lien','Unité d’organisation','_ou_uid','Date d’inscription','Saisi le','Modifié le','_cree_iso','_modifie_iso','Agent','Origine','Fiches scannées'];
-  const rows=rs.map(r=>{const iss=qcRun('tei',r);return {who:recTitle(r),iss,meta:[r.uid,r.enrollment,r.parent||'',r.linkId?(links().find(l=>l.id===r.linkId)?.label||''):'',ouName(r.ou),r.ou,r.enrolledAt,new Date(r.createdAt).toLocaleString('fr-FR'),new Date(r.updatedAt).toLocaleString('fr-FR'),r.createdAt,r.updatedAt,r.agent||'',r.src==='scan'?'Scan OCR':'Saisie',(r.photos||[]).length],vals:p.a.map(a=>cellVal(ATT[a[0]],r.attrs[a[0]],mode))}});
-  if(!p.ev)addSheet(wb,sheetName(p.short+' - Inscriptions',used),meta,p.a.map(a=>({h:cleanLabel(a[1]),fid:a[0]})),rows,summary,dict,p.n);
-  for(const s of p.s){const es=ev.filter(e=>e.stage===s.id);if(!es.length)continue;
-   const m2=['_uid','_tei_uid','Dossier','Unité d’organisation','_ou_uid','Date de l’événement','Saisi le','_cree_iso','_modifie_iso','Agent','Origine'];
-   const r2=es.map(e=>{const r=RECS.find(x=>x.uid===e.tei);const iss=qcRun('evt',e,r);return {who:r?recTitle(r):'',iss,meta:[e.uid,e.tei,r?recTitle(r):'',ouName(e.ou),e.ou,e.date,new Date(e.createdAt).toLocaleString('fr-FR'),e.createdAt,e.updatedAt,e.agent||'',e.src==='scan'?'Scan OCR':'Saisie'],vals:s.d.map(d=>cellVal(DE[d[0]],e.values[d[0]],mode))}});
-   addSheet(wb,sheetName(({u5sPMHtWkoe:'Accident',SSLpOM0r1U7:'Naiss',wyLS271t8Id:'Contacts',bPjiA2vJKeW:'VAD',wDFB7FFlYQM:'Cas MVE'}[p.id]||p.short.slice(0,10))+' - '+s.n,used),m2,s.d.map(d=>({h:cleanLabel(d[1]),fid:d[0]})),r2,summary,dict,p.n+' / '+s.n+' ['+s.id+']')}}
- const sq=wb.addWorksheet(sheetName('Synthèse qualité',used),{views:[{state:'frozen',ySplit:1}]});sq.addRow(['Feuille','Ligne','Dossier','Champ','Cellule','Niveau','Anomalie','Détail']);summary.forEach(r=>sq.addRow(r));
+ if(gWs()&&gOk()&&navigator.onLine){toast('Archivage des scans dans Drive avant l’export…');try{await gPushScans()}catch(e){}GSTEP='';gBadge()}
+ const wb=new ExcelJS.Workbook();wb.creator='Saisie Tracker hors ligne';wb.created=new Date();const summary=[];const dict=[];
+ const info=wb.addWorksheet('Infos');const tables=tableSpecs(rc,ev,mode);
+ for(const t of tables)addSheet(wb,t,summary,dict);
+ const sq=wb.addWorksheet('Synthèse qualité',{views:[{state:'frozen',ySplit:1}]});sq.addRow(['Feuille','Ligne','Dossier','Champ','Cellule','Niveau','Anomalie','Détail']);summary.forEach(r=>sq.addRow(r));
  sq.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD)});[24,8,28,34,9,11,24,60].forEach((w,i)=>sq.getColumn(i+1).width=w);sq.autoFilter={from:'A1',to:'H1'};
  if(summary.length)sq.addConditionalFormatting({ref:`A2:H${summary.length+1}`,rules:[{type:'expression',priority:1,formulae:['$F2="Erreur"'],style:{fill:FILL(C_ERR)}},{type:'expression',priority:2,formulae:['$F2="À vérifier"'],style:{fill:FILL(C_WARN)}}]});
  summary.forEach((r,i)=>{if(r[4]){const c=sq.getCell('E'+(i+2));c.value={text:r[4],hyperlink:`#'${r[0].replace(/'/g,"''")}'!${r[4]}`};c.font={color:{argb:'FF1240E0'},underline:true}}});
- const lk=wb.addWorksheet(sheetName('Liens',used));lk.addRow(['Lien','Programme parent','UID parent','Parent','Programme enfant','UID enfant','Enfant']);
+ const lk=wb.addWorksheet('Liens');lk.addRow(['Lien','Programme parent','UID parent','Parent','Programme enfant','UID enfant','Enfant']);
  rc.filter(r=>r.parent).forEach(r=>{const pa=RECS.find(x=>x.uid===r.parent);const l=links().find(x=>x.id===r.linkId);lk.addRow([l?.label||'',pa?PROG[pa.program].short:'',r.parent,pa?recTitle(pa):'',PROG[r.program].short,r.uid,recTitle(r)])});
- const dc=wb.addWorksheet(sheetName('Dictionnaire',used));dc.addRow(['Feuille','Colonne','Lettre','UID DHIS2','Type','Liste d’options','Programme / étape']);dict.forEach(r=>dc.addRow(r));
- const nE=summary.filter(r=>r[5]==='Erreur').length,nW=summary.length-nE;
- [['Export','Saisie Tracker hors ligne'],['Généré le',new Date().toLocaleString('fr-FR')],['Agent',S.agent||''],['Valeurs',mode==='code'?'Codes DHIS2':'Libellés'],['Dossiers',rc.length],['Événements',ev.length],['Anomalies',`${nE} erreur(s), ${nW} point(s) à vérifier`],[],['Légende des couleurs',''],['Ligne rose','Fiche avec au moins une erreur à corriger'],['Ligne jaune','Fiche à relire (lecture incertaine, scan, avertissement)'],['Cellule rouge','Champ précis signalé dans « Anomalies détectées »'],['Statut vert','Fiche validée (OK)'],[],['Corriger','Modifiez la valeur, retirez la ligne « Col X · … » correspondante dans « Anomalies détectées » (la couleur disparaît), puis passez le statut à OK. Réimportez le fichier dans l’application.'],['Colonnes masquées','Les colonnes commençant par _ servent à la réimportation : ne pas les modifier.']].forEach(r=>info.addRow(r));
+ const hs=wb.addWorksheet('Historique',{views:[{state:'frozen',ySplit:1}]});hs.addRow(['Date','Feuille','UID','Dossier / fiche','Action','Source','Par','Ligne du fichier source','Champ','Avant','Après']);let nh=0;
+ for(const t of tables)for(const r of t.rows)for(const h of r.hist||[]){const base=[fmtDt(h.at),t.name,r.uid,r.who,h.act,h.src,h.by||'',h.row||''];if(!h.ch||!h.ch.length){hs.addRow([...base,'','','']);nh++}else for(const [k,a,b] of h.ch){const f=ATT[k]||DE[k];const sv=v=>f?showVal(f,v):k==='_ou'?ouName(v):v;hs.addRow([...base,chLabel(k),sv(a),sv(b)]);nh++}}
+ hs.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD)});[18,26,13,28,20,30,18,22,28,26,26].forEach((w,i)=>hs.getColumn(i+1).width=w);if(nh)hs.autoFilter={from:'A1',to:'K1'};
+ const dc=wb.addWorksheet('Dictionnaire');dc.addRow(['Feuille','Colonne','Lettre','UID DHIS2','Type','Liste d’options','Programme / étape']);dict.forEach(r=>dc.addRow(r));
+ const nE=summary.filter(r=>r[5]==='Erreur').length,nW=summary.length-nE;const nS=tables.reduce((s,t)=>s+t.rows.filter(r=>r.ph.length).length,0),nL=tables.reduce((s,t)=>s+t.rows.filter(r=>rowLinks(r).length).length,0);
+ [['Export','Saisie Tracker hors ligne'],['Généré le',new Date().toLocaleString('fr-FR')],['Agent',S.agent||''],['Valeurs',mode==='code'?'Codes DHIS2':'Libellés'],['Dossiers',rc.length],['Événements',ev.length],['Anomalies',`${nE} erreur(s), ${nW} point(s) à vérifier`],[],['Légende des couleurs',''],['Ligne rose','Fiche avec au moins une erreur à corriger'],['Ligne jaune','Fiche à relire (lecture incertaine, scan, avertissement)'],['Cellule rouge','Champ précis signalé dans « Anomalies détectées »'],['Statut vert','Fiche validée (OK)'],[],
+  ['Fiches scannées',`${nL} ligne(s) avec un lien vers la fiche scannée archivée dans Google Drive${nS>nL?`, ${nS-nL} scan(s) encore sur l’appareil (synchroniser puis réexporter)`:''}.`],
+  ['Corriger','Modifiez la valeur, retirez la ligne « Col X · … » correspondante dans « Anomalies détectées » (la couleur disparaît), puis passez le statut à OK. Chargez ensuite le fichier dans l’application : « Charger des données Excel nettoyées ».'],['Traçabilité','La feuille « Historique » liste les ajouts et corrections venus des fichiers nettoyés et de la consolidation. Le fichier nettoyé rechargé reçoit une feuille « Traces d’import ».'],['Colonnes masquées','Les colonnes commençant par _ servent à la réimportation : ne pas les modifier.']].forEach(r=>info.addRow(r));
  info.getColumn(1).width=22;info.getColumn(2).width=90;info.getColumn(2).alignment={wrapText:true};
  [['A10',C_ERR],['A11',C_WARN],['A12',C_CELL],['A13',C_OK]].forEach(([c,col])=>info.getCell(c).fill=FILL(col));info.getCell('A1').font={bold:true,size:14};
- const buf=await wb.xlsx.writeBuffer();return saveFile(fname,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
-async function importXlsx(file){if(!window.XLSX)throw new Error('module Excel non chargé');const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
- const dict=wb.Sheets['Dictionnaire']?XLSX.utils.sheet_to_json(wb.Sheets['Dictionnaire'],{header:1}).slice(1):[];if(!dict.length)throw new Error('feuille Dictionnaire absente : ce fichier ne vient pas de l’application');
- const hasLetter=String(XLSX.utils.sheet_to_json(wb.Sheets['Dictionnaire'],{header:1})[0][2]||'')==='Lettre';
- const colMap={},ctxOf={},letterMap={};for(const row of dict){const [sh,col]=row;const id=hasLetter?row[3]:row[2];const ctxL=hasLetter?row[6]:row[5];(colMap[sh]=colMap[sh]||{})[col]=id;ctxOf[sh]=ctxL;if(hasLetter)(letterMap[sh]=letterMap[sh]||{})[id]=row[2]}
- const back=(f,v)=>{v=String(v??'').trim();if(!v)return '';if(f.os){const ps=optPairs(f.os);const parts=f.vt==='MULTI_TEXT'?v.split(/,\s*/):[v];return parts.map(x=>(ps.find(([c])=>c===x)||ps.find(([c,n])=>n===x)||[x])[0]).join(',')}
-  if(f.vt==='BOOLEAN')return /^(oui|true)$/i.test(v)?'true':/^(non|false)$/i.test(v)?'false':'';if(f.vt==='TRUE_ONLY')return /^(oui|true)$/i.test(v)?'true':'';return v};
- const iso=(row,k)=>{const s=row[k];if(!s)return '';const d=new Date(s);return isNaN(d)?'':d.toISOString()};
- const same=(a,b)=>JSON.stringify(Object.entries(a||{}).filter(([,v])=>v).sort())===JSON.stringify(Object.entries(b||{}).filter(([,v])=>v).sort());
- const keepOcr=(o,row,sh,vals)=>{const txt=String(row['Anomalies détectées']||'');const ok=String(row['Qualité des données']||'').trim()==='OK';if(ok)return {ocrQc:[],review:false};
-  const lm=letterMap[sh]||{};return {ocrQc:(o?.ocrQc||[]).filter(q=>q.f&&lm[q.f]&&txt.includes('Col '+lm[q.f]+' ·')&&(vals[q.f]||'')===(o?.ocrVals?.[q.f]||'')),review:!!o?.review&&/Fiche scannée/.test(txt)}};
- let nr=0,ne=0,skip=0,conf=0;
- for(const sh of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sh],{defval:'',raw:false});if(!rows.length||!('_uid' in rows[0])||!colMap[sh])continue;
-  const ids=Object.values(colMap[sh]);const isT='_enrollment' in rows[0];
-  for(const row of rows){if(!/^[A-Za-z][A-Za-z0-9]{10}$/.test(row._uid)){skip++;continue}const vals={};for(const [col,id] of Object.entries(colMap[sh])){const f=ATT[id]||DE[id];if(f&&row[col]!==''&&row[col]!=null){const v=back(f,row[col]);if(v)vals[id]=v}}
-   const fileUpd=iso(row,'_modifie_iso')||'';const status=String(row['Qualité des données']||'').trim();
-   if(isT){const pid=(CFG.p.find(p=>p.n===ctxOf[sh])||CFG.p.find(p=>p.a.some(a=>a[0]===ids[0])))?.id;if(!pid)continue;const o=RECS.find(x=>x.uid===row._uid);
-    const changed=!o||!same(o.attrs,vals)||o.ou!==row._ou_uid||o.enrolledAt!==row['Date d’inscription']||(status==='OK'&&(o.review||(o.ocrQc||[]).length));
-    if(!changed){skip++;continue}if(o&&fileUpd&&o.updatedAt>fileUpd){conf++;continue}
-    const link=links().find(l=>l.label===row._lien);const rec={...(o||{}),uid:row._uid,enrollment:row._enrollment||o?.enrollment||uid(),program:pid,ou:row._ou_uid,enrolledAt:row['Date d’inscription'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:nowIso(),agent:row.Agent||o?.agent||'',parent:row._parent_uid||'',linkId:link?.id||'',attrs:vals,photos:o?.photos||[],...keepOcr(o,row,sh,vals)};
-    rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);const k=RECS.findIndex(x=>x.uid===rec.uid);if(k>=0)RECS[k]=rec;else RECS.push(rec);nr++}
-   else{const stId=String(ctxOf[sh]||'').match(/\[(\w{11})\]/)?.[1];const st=stId&&Object.values(PROG).flatMap(p=>p.s).find(s=>s.id===stId);if(!st)continue;const o=EVTS.find(x=>x.uid===row._uid);
-    const changed=!o||!same(o.values,vals)||o.ou!==row._ou_uid||o.date!==row['Date de l’événement']||(status==='OK'&&(o.review||(o.ocrQc||[]).length));
-    if(!changed){skip++;continue}if(o&&fileUpd&&o.updatedAt>fileUpd){conf++;continue}
-    const evt={...(o||{}),uid:row._uid,tei:row._tei_uid,program:st.prog,stage:st.id,ou:row._ou_uid,date:row['Date de l’événement'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:nowIso(),agent:row.Agent||o?.agent||'',values:vals,photos:o?.photos||[],...keepOcr(o,row,sh,vals)};
-    if(PROG[st.prog].ev&&!RECS.find(x=>x.uid===evt.tei)){const rr={uid:evt.tei,enrollment:uid(),program:st.prog,attrs:{},enrolledAt:evt.date,ou:evt.ou,createdAt:evt.createdAt,updatedAt:nowIso(),agent:evt.agent,parent:'',linkId:'',photos:[],single:true};await put('records',rr.uid,rr);RECS.push(rr)}
-    evt.qc=qcRun('evt',evt,RECS.find(x=>x.uid===evt.tei));await put('events',evt.uid,evt);const k=EVTS.findIndex(x=>x.uid===evt.uid);if(k>=0)EVTS[k]=evt;else EVTS.push(evt);ne++}}}
- await refresh();return `${nr} dossier(s) et ${ne} événement(s) importés ou corrigés, ${skip} ligne(s) sans changement${conf?`, ${conf} ligne(s) ignorée(s) car modifiées depuis sur cet appareil`:''}.`}
+ const blob=new Blob([await wb.xlsx.writeBuffer()],{type:XMIME});if(gWs())gQueue(['Exports - bruts'],fname.replace(/\.xlsx$/,'')+'_'+(S.agent?safeName(S.agent)+'_':'')+S.deviceId+'.xlsx',blob);
+ return saveFile(fname,blob)}
 function dhis2Payload(rc,ev){const dt=s=>/T/.test(s)?s:s+'T00:00:00.000';const single=rc.filter(r=>PROG[r.program]?.ev);rc=rc.filter(r=>!PROG[r.program]?.ev);return {events:ev.filter(e=>single.some(r=>r.uid===e.tei)).map(e=>({event:e.uid,program:e.program,programStage:e.stage,orgUnit:e.ou,occurredAt:dt(e.date),status:'COMPLETED',dataValues:Object.entries(e.values).map(([dataElement,value])=>({dataElement,value}))})),trackedEntities:rc.map(r=>({trackedEntity:r.uid,trackedEntityType:TET[r.program],orgUnit:r.ou,attributes:Object.entries(r.attrs).map(([attribute,value])=>({attribute,value})),
   enrollments:[{enrollment:r.enrollment,program:r.program,orgUnit:r.ou,enrolledAt:dt(r.enrolledAt),occurredAt:dt(r.enrolledAt),status:'ACTIVE',events:ev.filter(e=>e.tei===r.uid).map(e=>({event:e.uid,programStage:e.stage,orgUnit:e.ou,occurredAt:dt(e.date),status:'COMPLETED',completedAt:dt(e.updatedAt.slice(0,10)),dataValues:Object.entries(e.values).map(([dataElement,value])=>({dataElement,value}))}))}]})),
   relationships:rc.filter(r=>r.parent&&rc.some(x=>x.uid===r.parent)).map(r=>{const l=links().find(x=>x.id===r.linkId);return l&&l.rel?{relationshipType:l.rel,from:{trackedEntity:{trackedEntity:r.parent}},to:{trackedEntity:{trackedEntity:r.uid}}}:null}).filter(Boolean)}}
+
+/* ================= tableaux communs (Excel et feuille de consolidation) ================= */
+const PSHORT={u5sPMHtWkoe:'Accident',SSLpOM0r1U7:'Naiss',wyLS271t8Id:'Contacts',bPjiA2vJKeW:'VAD',wDFB7FFlYQM:'Cas MVE'};
+const META_T=['_uid','_enrollment','_parent_uid','_lien','Unité d’organisation','_ou_uid','Date d’inscription','Saisi le','Modifié le','_cree_iso','_modifie_iso','Agent','Origine','Fiche scannée','Autres scans'];
+const META_E=['_uid','_tei_uid','Dossier','Unité d’organisation','_ou_uid','Date de l’événement','Saisi le','_cree_iso','_modifie_iso','Agent','Origine','Fiche scannée','Autres scans'];
+const SYNC_COLS=['Synchronisé par','Synchronisé le'];
+const RESERVED=['Infos','Synthèse qualité','Liens','Dictionnaire','Historique','Traces d’import','Journal'];
+const fmtDt=s=>s?new Date(s).toLocaleString('fr-FR'):'';
+let TDEF=null,GLINKS={},GS={};
+function tableDefs(){if(TDEF)return TDEF;const used=new Set(RESERVED);TDEF=[];
+ const mk=(key,pid,name,ctx,meta,flds)=>{const seen=new Set([...meta,...QC_COLS,...SYNC_COLS]);
+  const fieldCols=flds.map(([fid,lab])=>{const h=cleanLabel(lab);let n=h,i=2;while(seen.has(n))n=h+' ('+(i++)+')';seen.add(n);return {h:n,fid}});
+  TDEF.push({key,pid,name:sheetName(name,used),ctx,meta,fieldCols,hdr:[...meta,...QC_COLS,...fieldCols.map(c=>c.h)]})};
+ for(const p of CFG.p){if(!p.ev)mk(p.id,p.id,p.short+' - Inscriptions',p.n,META_T,p.a.map(a=>[a[0],a[1]]));
+  for(const s of p.s)mk(s.id,p.id,(PSHORT[p.id]||p.short.slice(0,10))+' - '+s.n,p.n+' / '+s.n+' ['+s.id+']',META_E,s.d.map(d=>[d[0],d[1]]))}
+ return TDEF}
+const origin=x=>x.src==='scan'?'Scan OCR':x.src==='import'?'Import Excel':'Saisie';
+function tableSpecs(rc,ev,mode){return tableDefs().map(t=>{const p=PROG[t.pid];let rows;
+ if(t.key===t.pid)rows=rc.filter(r=>r.program===t.pid).map(r=>({uid:r.uid,who:recTitle(r),iss:qcRun('tei',r),ph:[...(r.photos||[])],rl:r.rlinks||[],hist:r.hist||[],
+   meta:[r.uid,r.enrollment,r.parent||'',r.linkId?(links().find(l=>l.id===r.linkId)?.label||''):'',ouName(r.ou),r.ou,r.enrolledAt,fmtDt(r.createdAt),fmtDt(r.updatedAt),r.createdAt,r.updatedAt,r.agent||'',origin(r),'',''],
+   vals:p.a.map(a=>cellVal(ATT[a[0]],r.attrs[a[0]],mode))}));
+ else{const s=p.s.find(x=>x.id===t.key);rows=ev.filter(e=>e.stage===t.key).map(e=>{const r=RECS.find(x=>x.uid===e.tei);return {uid:e.uid,who:r?recTitle(r):'',iss:qcRun('evt',e,r),ph:[...(e.photos||[])],rl:e.rlinks||[],hist:e.hist||[],
+   meta:[e.uid,e.tei,r?recTitle(r):'',ouName(e.ou),e.ou,e.date,fmtDt(e.createdAt),e.createdAt,e.updatedAt,e.agent||'',origin(e),'',''],
+   vals:s.d.map(d=>cellVal(DE[d[0]],e.values[d[0]],mode))}})}
+ return {...t,rows}}).filter(t=>t.rows.length)}
+const anomText=(iss,letterOf)=>iss.map(q=>{const L=q.f&&letterOf[q.f];return (L?'Col '+L+' · ':'Fiche · ')+qcText(q)}).join('\n');
+const scanLinks=ph=>(ph||[]).map(id=>GLINKS[id]?.link).filter(Boolean);
+const rowLinks=r=>[...new Set([...scanLinks(r.ph),...(r.rl||[])])];
+
+/* ================= Google Drive : connexion ================= */
+const G_SCOPE='https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/spreadsheets';
+const DRV='https://www.googleapis.com/drive/v3/files',UPL='https://www.googleapis.com/upload/drive/v3/files',SHT='https://sheets.googleapis.com/v4/spreadsheets/';
+const XMIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',FMIME='application/vnd.google-apps.folder',SMIME='application/vnd.google-apps.spreadsheet';
+const SUBF=['Scans','Exports - bruts','Exports - nettoyés','Sauvegardes'];
+let GCONF={},GTOK=null,GBUSY=false,GT=0,GSTEP='';
+class GAuth extends Error{constructor(){super('Connexion Google expirée : reconnectez-vous')}}
+const gCid=()=>(S.gClientId||GCONF.clientId||'').trim();
+const gOk=()=>!!GTOK&&Date.now()<GTOK.exp;
+const gWs=()=>S.gWs&&S.gWs.folderId?S.gWs:null;
+const gBlocked=()=>/claude|claudeusercontent/.test(location.hostname);
+async function gInit(){try{GCONF=await fetch('google-config.json',{cache:'no-store'}).then(r=>r.ok?r.json():{})}catch(e){GCONF={}}
+ GLINKS=await get('kv','glinks')||{};GS=await get('kv','gsync')||{};if(!S.deviceId){S.deviceId='D'+uid().slice(0,6);await saveSettings()}
+ try{const t=JSON.parse(sessionStorage.getItem('gtok')||'null');if(t&&t.exp>Date.now())GTOK=t}catch(e){}
+ await gJoinFromUrl();gBadge();
+ setInterval(()=>{if(gOk()&&S.gAuto!==false)gSync({silent:true})},15*60e3);addEventListener('online',()=>gSoon(3000))}
+function gLoadGis(){if(window.google?.accounts?.oauth2)return Promise.resolve();return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=()=>res();s.onerror=()=>rej(new Error('Google est injoignable (réseau ou blocage du navigateur)'));document.head.appendChild(s)})}
+async function gSignIn(){const cid=gCid();if(!cid)throw new Error('Identifiant client Google non configuré (Paramètres > Synchronisation Google Drive)');if(gBlocked())throw new Error('Google Drive ne fonctionne que dans la version installée depuis GitHub');
+ await gLoadGis();await new Promise((res,rej)=>{const tc=google.accounts.oauth2.initTokenClient({client_id:cid,scope:G_SCOPE,hint:S.gEmail||undefined,
+  callback:r=>{if(!r||r.error){rej(new Error('Connexion refusée : '+(r?.error_description||r?.error||'inconnue')));return}GTOK={t:r.access_token,exp:Date.now()+(Number(r.expires_in||3600)-120)*1000};try{sessionStorage.setItem('gtok',JSON.stringify(GTOK))}catch(e){}res()},
+  error_callback:e=>rej(new Error(e&&e.type==='popup_closed'?'Fenêtre Google fermée avant la fin':'Fenêtre Google bloquée ou fermée ('+(e?.type||'erreur')+')'))});
+  tc.requestAccessToken({prompt:S.gEmail?'':'consent'})});
+ const u=await gfetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)');S.gEmail=u.user.emailAddress;S.gName=u.user.displayName||'';await saveSettings();
+ if(gWs())await gCheckWs();gBadge();gSoon(1000)}
+function gSignOut(){try{if(GTOK&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(GTOK.t,()=>{})}catch(e){}GTOK=null;try{sessionStorage.removeItem('gtok')}catch(e){}gBadge()}
+async function gfetch(url,opt={},raw){if(!gOk())throw new GAuth();const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+GTOK.t}});
+ if(r.status===401){GTOK=null;try{sessionStorage.removeItem('gtok')}catch(e){}gBadge();throw new GAuth()}
+ if(!r.ok){let m='';try{m=(await r.json()).error.message}catch(e){}const er=new Error('Google '+r.status+(m?' : '+m:''));er.status=r.status;throw er}
+ return raw?r:(r.status===204?null:r.json())}
+const jpost=(url,body,method='POST')=>gfetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+
+/* ================= Google Drive : dossiers et fichiers ================= */
+const qs=s=>String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+const safeName=s=>String(s||'').replace(/[\\\/:*?"<>|#]+/g,'-').replace(/\s+/g,' ').trim().slice(0,90)||'sans nom';
+async function gFind(q,fields='files(id,name,webViewLink)'){return (await gfetch(DRV+'?q='+encodeURIComponent(q+' and trashed=false')+'&fields='+encodeURIComponent(fields)+'&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=20')).files||[]}
+async function gFolder(name,parent){const f=await gFind(`name='${qs(name)}' and '${parent}' in parents and mimeType='${FMIME}'`);if(f.length)return f[0].id;
+ return (await jpost(DRV+'?fields=id&supportsAllDrives=true',{name,mimeType:FMIME,parents:[parent]})).id}
+async function gPath(parts){const ws=gWs();const cache=await get('kv','gfolders')||{};let id=ws.folderId,key=id;
+ for(const p of parts.map(safeName)){key+='/'+p;if(!cache[key]){cache[key]=await gFolder(p,id);await put('kv','gfolders',cache)}id=cache[key]}return id}
+async function gUpload(blob,name,parent,props){const b='bnd'+uid();const meta={name,parents:[parent]};if(props)meta.appProperties=props;
+ const body=new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${blob.type||'application/octet-stream'}\r\n\r\n`,blob,`\r\n--${b}--`]);
+ return gfetch(UPL+'?uploadType=multipart&fields=id,webViewLink&supportsAllDrives=true',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body})}
+async function gUploadPath(path,blob,name,props){try{return await gUpload(blob,name,await gPath(path),props)}catch(e){if(e.status!==404)throw e;await put('kv','gfolders',{});return gUpload(blob,name,await gPath(path),props)}}
+async function gQueue(path,name,blob){if(!gWs())return;const q=await get('kv','gq')||[];q.push({path,name,blob,at:nowIso()});await put('kv','gq',q);gSoon(2000)}
+async function gFlushQueue(){let q=await get('kv','gq')||[],n=0;while(q.length){GSTEP=`envoi des fichiers (${q.length})`;gBadge();const it=q[0];await gUploadPath(it.path,it.blob,it.name);q.shift();await put('kv','gq',q);n++}return n}
+async function gLog(act,src,det){const j=await get('kv','journal')||[];j.push({at:nowIso(),agent:S.agent||'',email:S.gEmail||'',dev:S.deviceId||'',act,src:src||'',det:det||'',s:0});await put('kv','journal',j.slice(-500))}
+
+/* ================= espace partagé ================= */
+const wsLink=ws=>{const j=JSON.stringify({f:ws.folderId,s:ws.sheetId,n:ws.name,c:gCid()});const b=btoa(unescape(encodeURIComponent(j))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');return location.origin+location.pathname+'?join='+b};
+function parseJoin(txt){txt=String(txt||'').trim();let m=txt.match(/[?&]join=([\w-]+)/);if(m){try{const s=m[1].replace(/-/g,'+').replace(/_/g,'/');const j=JSON.parse(decodeURIComponent(escape(atob(s+'==='.slice((s.length+3)%4)))));if(j.f)return {folderId:j.f,sheetId:j.s||'',name:j.n||'Espace partagé',clientId:j.c||''}}catch(e){}return null}
+ m=txt.match(/folders\/([\w-]{10,})/)||txt.match(/^([\w-]{20,})$/);return m?{folderId:m[1],sheetId:'',name:'',clientId:''}:null}
+async function gJoinFromUrl(){const sp=new URLSearchParams(location.search);if(!sp.has('join'))return;const ws=parseJoin(location.href);try{history.replaceState(history.state,'',location.pathname)}catch(e){}
+ if(!ws){toast('Lien d’invitation illisible');return}
+ if(gWs()&&gWs().folderId===ws.folderId){toast('Cet appareil est déjà relié à cet espace');return}
+ if(!await confirmBox(`Relier cet appareil à l’espace partagé « ${ws.name} » ? Les fiches saisies ici y seront synchronisées et les scans archivés dans son Google Drive.`,'Relier'))return;
+ if(ws.clientId&&!S.gClientId)S.gClientId=ws.clientId;S.gWs={folderId:ws.folderId,sheetId:ws.sheetId,name:ws.name};await put('kv','gfolders',{});await saveSettings();go({v:'settings'},{force:true});toast('Espace enregistré : connectez maintenant votre compte Google')}
+async function gCheckWs(){const ws=gWs();let f;try{f=await gfetch(DRV+'/'+ws.folderId+'?fields=id,name,capabilities(canAddChildren)&supportsAllDrives=true')}catch(e){if(e.status===404||e.status===403)throw new Error(`Le compte ${S.gEmail} n’a pas accès au dossier partagé. Demandez au coordinateur de l’inviter.`);throw e}
+ if(!f.capabilities?.canAddChildren)throw new Error(`Le compte ${S.gEmail} peut voir le dossier mais pas y écrire. Le coordinateur doit le partager en tant qu’éditeur.`);
+ if(!ws.name)ws.name=f.name;
+ if(!ws.sheetId){const s=await gFind(`'${ws.folderId}' in parents and mimeType='${SMIME}'`);if(!s.length)throw new Error('Feuille de consolidation introuvable dans le dossier partagé');ws.sheetId=s[0].id}
+ if(!ws.shortcut&&ws.owner!==S.gEmail){try{const sc=await gFind(`mimeType='application/vnd.google-apps.shortcut' and name='${qs(f.name)}' and 'root' in parents`);if(!sc.length)await jpost(DRV+'?fields=id',{name:f.name,mimeType:'application/vnd.google-apps.shortcut',shortcutDetails:{targetId:ws.folderId}});ws.shortcut=1}catch(e){}}
+ S.gWs=ws;await saveSettings()}
+async function gCreateWs(name){name=safeName(name||'Saisie Tracker - ZS Watsa');
+ const root=(await jpost(DRV+'?fields=id',{name,mimeType:FMIME,parents:['root']})).id;
+ S.gWs={folderId:root,sheetId:'',name,owner:S.gEmail};await put('kv','gfolders',{});
+ for(const s of SUBF)await gPath([s]);
+ for(const p of CFG.p){if(p.ev)await gPath(['Scans',p.short]);else{await gPath(['Scans',p.short+' - Inscription']);for(const s of p.s)await gPath(['Scans',p.short+' - '+s.n])}}
+ const sh=(await jpost(DRV+'?fields=id',{name:'Consolidation - '+name,mimeType:SMIME,parents:[root]})).id;S.gWs.sheetId=sh;
+ const meta=await gfetch(SHT+sh+'?fields=sheets.properties(sheetId,title)');const first=meta.sheets[0].properties.sheetId;
+ await jpost(SHT+sh+':batchUpdate',{requests:[{updateSpreadsheetProperties:{properties:{locale:'en_US',timeZone:'Africa/Lubumbashi'},fields:'locale,timeZone'}},{updateSheetProperties:{properties:{sheetId:first,title:'Infos'},fields:'title'}},{addSheet:{properties:{title:'Journal',gridProperties:{frozenRowCount:1}}}},{addSheet:{properties:{title:'Dictionnaire'}}}]});
+ await jpost(SHT+sh+'/values:batchUpdate',{valueInputOption:'RAW',data:[{range:'Infos!A1',values:[['Espace',name],['Créé le',fmtDt(nowIso())],['Créé par',S.gEmail],['Contenu','Une feuille par formulaire, alimentée par la synchronisation de chaque agent de saisie (une ligne par fiche, identifiée par la colonne _uid).'],['Scans','Archivés dans le dossier Scans du même Drive, classés par type de fiche puis par mois. Lien dans la colonne « Fiche scannée ».'],['Règles','Ne pas renommer les onglets, ne pas modifier les colonnes commençant par _ ni l’onglet Dictionnaire. Pour corriger, téléchargez la feuille en Excel, corrigez, puis chargez-la dans l’application (« Charger des données Excel nettoyées »).']]},
+  {range:'Journal!A1',values:[['Date','Agent','Compte Google','Appareil','Action','Source','Détail']]}]});
+ await saveSettings();await gLog('Création de l’espace partagé',name,'');return S.gWs}
+async function gInvite(emails){const ws=gWs();const out=[];const msg=`Vous êtes invité(e) à synchroniser vos saisies dans l’espace « ${ws.name} ». Ouvrez ce lien sur votre téléphone pour relier l’application : ${wsLink(ws)}`;
+ for(const e of emails){try{await jpost(DRV+'/'+ws.folderId+'/permissions?sendNotificationEmail=true&supportsAllDrives=true&emailMessage='+encodeURIComponent(msg),{role:'writer',type:'user',emailAddress:e});out.push(e+' : invité')}catch(er){out.push(e+' : échec ('+er.message+')')}}
+ await gLog('Invitation',emails.join(', '),'');return out}
+
+/* ================= archivage des scans ================= */
+function photoCtx(pid){const ev=EVTS.find(e=>(e.photos||[]).includes(pid));const rec=ev?RECS.find(r=>r.uid===ev.tei):RECS.find(r=>(r.photos||[]).includes(pid));if(!rec)return null;
+ const p=PROG[rec.program];const st=ev&&p.s.find(s=>s.id===ev.stage);return {rec,ev,p,st,type:p.ev?p.short:p.short+' - '+(st?st.n:'Inscription'),date:(ev?ev.date:rec.enrolledAt)||''}}
+async function stampScan(blob,lines){try{const im=await createImageBitmap(blob);const w=im.width,fs=Math.max(14,Math.round(w/55)),pad=Math.round(fs*.55),bh=lines.length*(fs+pad)+pad+4;
+ const c=document.createElement('canvas');c.width=w;c.height=im.height+bh;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,bh);x.fillStyle='#111';x.textBaseline='top';
+ lines.forEach((l,i)=>{x.font=(i?'':'bold ')+fs+'px sans-serif';x.fillText(l,pad,pad+i*(fs+pad),w-2*pad)});x.fillStyle='#1240e0';x.fillRect(0,bh-4,w,4);x.drawImage(im,0,bh);
+ return await new Promise(r=>c.toBlob(b=>r(b||blob),'image/jpeg',.88))}catch(e){return blob}}
+async function gPushScans(){let n=0;const ids=new Set([...RECS.flatMap(r=>r.photos||[]),...EVTS.flatMap(e=>e.photos||[])].filter(id=>!GLINKS[id]));const tot=ids.size;
+ for(const id of ids){const ph=await get('photos',id);const cx=photoCtx(id);if(!ph||!cx||!ph.blob)continue;GSTEP=`archivage des scans ${n+1}/${tot}`;gBadge();
+  let f=null;if(ph.upTried){const ex=await gFind(`appProperties has { key='photoId' and value='${id}' }`);if(ex.length)f=ex[0]}
+  if(!f){ph.upTried=1;await put('photos',id,ph);
+   const lines=[`${cx.p.short} · ${cx.type.replace(cx.p.short+' - ','')} · ${recTitle(cx.rec)}`,`Dossier ${cx.rec.uid}${cx.ev?' · événement '+cx.ev.uid:''} · scan ${id}`,`Fiche du ${cx.date} · ${ouName((cx.ev||cx.rec).ou)} · saisi par ${(cx.ev||cx.rec).agent||S.agent||'?'} · archivé le ${fmtDt(nowIso())}`];
+   const img=await stampScan(ph.blob,lines);const month=(cx.date||ph.at||nowIso()).slice(0,7);
+   f=await gUploadPath(['Scans',cx.type,month],img,safeName(`${cx.date||month}_${cx.type}_${cx.rec.uid}_${id}`)+'.jpg',{photoId:id,recordUid:cx.rec.uid,eventUid:cx.ev?.uid||''})}
+  GLINKS[id]={id:f.id,link:f.webViewLink||('https://drive.google.com/file/d/'+f.id+'/view')};await put('kv','glinks',GLINKS);delete GS[cx.rec.uid];if(cx.ev)delete GS[cx.ev.uid];await put('kv','gsync',GS);n++}
+ return n}
+
+/* ================= feuille de consolidation ================= */
+const qn=t=>"'"+t.replace(/'/g,"''")+"'";
+const txtv=v=>typeof v==='number'?v:(v==null||v==='')?'':"'"+String(v);
+const pending=()=>({rc:RECS.filter(r=>!PROG[r.program]?.ev&&GS[r.uid]!==r.updatedAt),ev:EVTS.filter(e=>GS[e.uid]!==e.updatedAt)});
+function sheetRow(t,r,H){const a=new Array(H.length).fill(null);const set=(h,v)=>{const i=H.indexOf(h);if(i>=0)a[i]=v};const lo={};t.fieldCols.forEach(c=>{const i=H.indexOf(c.h);if(i>=0&&!(c.fid in lo))lo[c.fid]=colL(i)});
+ t.meta.forEach((h,i)=>set(h,txtv(r.meta[i])));const ls=rowLinks(r);
+ set('Fiche scannée',ls[0]?`=HYPERLINK("${ls[0].replace(/"/g,'""')}","Ouvrir la fiche scannée")`:txtv(r.ph.length?'En attente d’archivage':''));set('Autres scans',txtv(ls.slice(1).join(' ; ')));
+ set(QC_COLS[0],qcLevel(r.iss));set(QC_COLS[1],r.iss.length);set(QC_COLS[2],txtv(anomText(r.iss,lo)));t.fieldCols.forEach((c,i)=>set(c.h,txtv(r.vals[i])));
+ set(SYNC_COLS[0],txtv(S.gEmail||''));set(SYNC_COLS[1],txtv(fmtDt(nowIso())));return a}
+async function gPushRows(){const ws=gWs(),sid=ws.sheetId;const {rc,ev}=pending();const tombs=await get('kv','gdel')||[];
+ const jr=(await get('kv','journal')||[]).filter(j=>!j.s);
+ if(!rc.length&&!ev.length&&!tombs.length&&!jr.length)return {rc:0,ev:0};
+ GSTEP='mise à jour de la feuille de consolidation';gBadge();
+ const tables=tableSpecs(rc,ev,'label');const defs=tableDefs();
+ let meta=await gfetch(SHT+sid+'?fields=sheets.properties(sheetId,title,gridProperties)');const props=()=>Object.fromEntries(meta.sheets.map(s=>[s.properties.title,s.properties]));let P=props();
+ const reqs=[];const fresh=new Set();for(const t of tables)if(!P[t.name]){fresh.add(t.name);reqs.push({addSheet:{properties:{title:t.name,gridProperties:{frozenRowCount:1,columnCount:t.hdr.length+SYNC_COLS.length+5,rowCount:200}}}})}
+ for(const n of ['Journal','Dictionnaire'])if(!P[n]){reqs.push({addSheet:{properties:{title:n}}});if(n==='Journal')fresh.add(n)}
+ if(reqs.length){await jpost(SHT+sid+':batchUpdate',{requests:reqs});meta=await gfetch(SHT+sid+'?fields=sheets.properties(sheetId,title,gridProperties)');P=props()}
+ const dataTabs=defs.filter(t=>P[t.name]);
+ const ranges=[...dataTabs.map(t=>qn(t.name)+'!1:1'),...tables.map(t=>qn(t.name)+'!A:A')];
+ const bg=ranges.length?await gfetch(SHT+sid+'/values:batchGet?majorDimension=ROWS&'+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&')):{valueRanges:[]};
+ const HD={};dataTabs.forEach((t,i)=>HD[t.name]=(bg.valueRanges[i]?.values?.[0]||[]).map(String));
+ const COLA={};tables.forEach((t,i)=>COLA[t.name]=(bg.valueRanges[dataTabs.length+i]?.values||[]).map(v=>String(v[0]??'')));
+ const data=[],appends=[],grow=[],fmt=[];
+ for(const t of tables){const want=[...t.hdr,...SYNC_COLS];let H=HD[t.name]||[];const miss=want.filter(h=>!H.includes(h));
+  if(miss.length){H=[...H,...miss];HD[t.name]=H;data.push({range:qn(t.name)+'!A1',values:[H.map(txtv)]});const pr=P[t.name];if(pr&&pr.gridProperties.columnCount<H.length)grow.push({appendDimension:{sheetId:pr.sheetId,dimension:'COLUMNS',length:H.length-pr.gridProperties.columnCount+2}})}
+  if(fresh.has(t.name)){const sh=P[t.name].sheetId,qi=H.indexOf(QC_COLS[0]),L=colL(qi);
+   fmt.push({repeatCell:{range:{sheetId:sh,startRowIndex:0,endRowIndex:1},cell:{userEnteredFormat:{textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}},backgroundColor:{red:.07,green:.25,blue:.88},wrapStrategy:'WRAP'}},fields:'userEnteredFormat(textFormat,backgroundColor,wrapStrategy)'}});
+   [['Erreur',{red:.99,green:.89,blue:.88}],['À vérifier',{red:1,green:.95,blue:.82}],['Supprimé',{red:.88,green:.88,blue:.88}]].forEach(([v,c],k)=>fmt.push({addConditionalFormatRule:{index:k,rule:{ranges:[{sheetId:sh,startRowIndex:1,startColumnIndex:0,endColumnIndex:H.length}],booleanRule:{condition:{type:'CUSTOM_FORMULA',values:[{userEnteredValue:`=$${L}2="${v}"`}]},format:{backgroundColor:c}}}}}));
+   H.forEach((h,i)=>{if(TECH.includes(h))fmt.push({updateDimensionProperties:{range:{sheetId:sh,dimension:'COLUMNS',startIndex:i,endIndex:i+1},properties:{hiddenByUser:true},fields:'hiddenByUser'}})})}
+  const ua=COLA[t.name]||[];const add=[];for(const r of t.rows){const arr=sheetRow(t,r,H);const k=ua.indexOf(r.uid);if(k>=1)data.push({range:qn(t.name)+'!A'+(k+1),values:[arr]});else{add.push(arr);ua.push(r.uid)}}
+  if(add.length)appends.push([t.name,add])}
+ /* fiches supprimées sur cet appareil : marquées, jamais effacées */
+ const doneT=[];if(tombs.length){const missing=defs.filter(t=>P[t.name]&&!COLA[t.name]);if(missing.length){const b2=await gfetch(SHT+sid+'/values:batchGet?'+missing.map(t=>'ranges='+encodeURIComponent(qn(t.name)+'!A:A')).join('&'));missing.forEach((t,i)=>COLA[t.name]=(b2.valueRanges[i]?.values||[]).map(v=>String(v[0]??'')))}
+  for(const u of tombs){let hit=false;for(const t of defs){const k=(COLA[t.name]||[]).indexOf(u);if(k>=1){const H=HD[t.name];data.push({range:qn(t.name)+'!'+colL(H.indexOf(QC_COLS[0]))+(k+1),values:[['Supprimé']]});hit=true}}doneT.push(u)}}
+ if(grow.length)await jpost(SHT+sid+':batchUpdate',{requests:grow});
+ if(data.length)await jpost(SHT+sid+'/values:batchUpdate',{valueInputOption:'USER_ENTERED',data});
+ for(const [n,rows] of appends)await jpost(SHT+sid+'/values/'+encodeURIComponent(qn(n)+'!A1')+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{values:rows});
+ if(fmt.length)try{await jpost(SHT+sid+':batchUpdate',{requests:fmt})}catch(e){}
+ /* dictionnaire, à partir des en-têtes réels de chaque onglet */
+ const dict=[['Feuille','Colonne','Lettre','UID DHIS2','Type','Liste d’options','Programme / étape']];
+ for(const t of defs){const H=HD[t.name];if(!H||!H.length)continue;t.fieldCols.forEach(c=>{const i=H.indexOf(c.h);if(i<0)return;const f=ATT[c.fid]||DE[c.fid];dict.push([t.name,c.h,colL(i),c.fid,f?.vt||'',f?.os?(CFG.on?.[f.os]||f.os):'',t.ctx])})}
+ await gfetch(SHT+sid+'/values/'+encodeURIComponent('Dictionnaire!A:G')+':clear',{method:'POST'});
+ await jpost(SHT+sid+'/values/'+encodeURIComponent('Dictionnaire!A1')+'?valueInputOption=RAW',{values:dict},'PUT');
+ for(const r of rc)GS[r.uid]=r.updatedAt;for(const e of ev)GS[e.uid]=e.updatedAt;await put('kv','gsync',GS);
+ if(doneT.length)await put('kv','gdel',tombs.filter(u=>!doneT.includes(u)));
+ if(fresh.has('Journal'))await jpost(SHT+sid+'/values/'+encodeURIComponent('Journal!A1')+'?valueInputOption=RAW',{values:[['Date','Agent','Compte Google','Appareil','Action','Source','Détail']]},'PUT');
+ if(rc.length||ev.length)await gLog('Synchronisation','appareil '+S.deviceId,`${rc.length} dossier(s), ${ev.length} événement(s)`);
+ const jall=await get('kv','journal')||[];const js=jall.filter(j=>!j.s);if(js.length){await jpost(SHT+sid+'/values/'+encodeURIComponent('Journal!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{values:js.map(j=>[fmtDt(j.at),j.agent,j.email,j.dev,j.act,j.src,j.det])});js.forEach(j=>j.s=1);await put('kv','journal',jall)}
+ return {rc:rc.length,ev:ev.length}}
+async function gSync(o={}){if(GBUSY||!gWs())return null;if(!navigator.onLine){if(!o.silent)toast('Hors ligne : la synchronisation reprendra au retour du réseau');return null}
+ if(!gOk()){gBadge();if(!o.silent)toast('Reconnectez votre compte Google (bouton « Drive » en haut)');return null}
+ GBUSY=true;S.gErr='';gBadge();let out=null;try{const sc=await gPushScans();const f=await gFlushQueue();const r=await gPushRows();out={sc,f,...r};S.gLastSync=nowIso();
+  if(!o.silent)toast(`Synchronisé : ${r.rc} dossier(s), ${r.ev} événement(s), ${sc} scan(s) archivé(s)${f?', '+f+' fichier(s)':''}`)}
+ catch(e){S.gErr=e.message||String(e);if(!o.silent)toast('Synchronisation interrompue : '+S.gErr)}
+ finally{GBUSY=false;GSTEP='';await saveSettings();gBadge();if(!o.silent&&!o.noRender&&VIEW.v==='settings'&&!DIRTY)render()}return out}
+function gSoon(ms=15000){clearTimeout(GT);if(!gWs()||S.gAuto===false)return;GT=setTimeout(()=>{if(gOk()&&navigator.onLine)gSync({silent:true});else gBadge()},ms)}
+async function gTomb(u){if(!gWs())return;const t=await get('kv','gdel')||[];if(!t.includes(u)){t.push(u);await put('kv','gdel',t)}delete GS[u];await put('kv','gsync',GS);gSoon()}
+function gBadge(){const b=$('#gst');if(!b)return;const ws=gWs();b.hidden=!ws;if(!ws)return;const {rc,ev}=pending();const n=rc.length+ev.length;
+ let t,c='';if(GBUSY){t='Drive : '+(GSTEP||'synchronisation…');c='sync'}else if(!gOk()){t='Drive : se connecter'+(n?' ('+n+' en attente)':'');c='off'}else if(S.gErr){t='Drive : erreur, réessayer';c='off'}else t=n?`Drive : ${n} en attente`:'Drive : à jour';
+ b.textContent=t;b.className='pill gst '+c;b.title=S.gLastSync?'Dernière synchronisation : '+fmtDt(S.gLastSync):'Jamais synchronisé'}
+async function gPull(){const r=await gfetch(DRV+'/'+gWs().sheetId+'/export?mimeType='+encodeURIComponent(XMIME),{},true);return r.arrayBuffer()}
+
+/* ================= import des données Excel nettoyées ================= */
+async function analyzeXlsx(buf){if(!window.XLSX)throw new Error('module Excel non chargé');const wb=XLSX.read(buf,{type:'array',cellFormula:true});
+ const dsh=wb.Sheets['Dictionnaire'];const dictAll=dsh?XLSX.utils.sheet_to_json(dsh,{header:1,defval:''}):[];const dict=dictAll.slice(1).filter(r=>r[0]);if(!dict.length)throw new Error('feuille Dictionnaire absente : ce fichier ne vient pas de l’application');
+ const hasLetter=String(dictAll[0][2]||'')==='Lettre';const colMap={},ctxOf={},letterMap={};
+ for(const row of dict){const sh=String(row[0]),col=String(row[1]);const id=hasLetter?row[3]:row[2];ctxOf[sh]=hasLetter?row[6]:row[5];(colMap[sh]=colMap[sh]||{})[col]=id;if(hasLetter)(letterMap[sh]=letterMap[sh]||{})[id]=row[2]}
+ const back=(f,v)=>{v=String(v??'').trim();if(!v)return '';if(f.os){const ps=optPairs(f.os);const parts=f.vt==='MULTI_TEXT'?v.split(/,\s*/):[v];return parts.map(x=>(ps.find(([c])=>c===x)||ps.find(([c,n])=>n===x)||[x])[0]).join(',')}
+  if(f.vt==='BOOLEAN')return /^(oui|true|vrai)$/i.test(v)?'true':/^(non|false|faux)$/i.test(v)?'false':'';if(f.vt==='TRUE_ONLY')return /^(oui|true|vrai)$/i.test(v)?'true':'';return v};
+ const iso=s=>{if(!s)return '';const d=new Date(s);return isNaN(d)?'':d.toISOString()};
+ const diff=(a,b)=>[...new Set([...Object.keys(a||{}),...Object.keys(b||{})])].filter(k=>(a?.[k]||'')!==(b?.[k]||'')).map(k=>[k,a?.[k]||'',b?.[k]||'']);
+ const keepOcr=(o,row,sh,vals)=>{const txt=String(row['Anomalies détectées']||'');if(String(row['Qualité des données']||'').trim()==='OK')return {ocrQc:[],review:false};
+  const lm=letterMap[sh]||{};return {ocrQc:(o?.ocrQc||[]).filter(q=>q.f&&lm[q.f]&&txt.includes('Col '+lm[q.f]+' ·')&&(vals[q.f]||'')===(o?.ocrVals?.[q.f]||'')),review:!!o?.review&&/Fiche scannée/.test(txt)}};
+ const plan=[];let bad=0,gone=0;const seen=new Map();
+ for(const sh of wb.SheetNames){if(!colMap[sh])continue;const W=wb.Sheets[sh];const rows=XLSX.utils.sheet_to_json(W,{defval:'',raw:false});if(!rows.length||!('_uid' in rows[0]))continue;
+  const hdr=(XLSX.utils.sheet_to_json(W,{header:1,range:0})[0]||[]).map(String);const cS=hdr.indexOf('Fiche scannée'),cA=hdr.indexOf('Autres scans');
+  const linksAt=rn=>{const out=[];if(cS>=0){const c=W[XLSX.utils.encode_cell({r:rn-1,c:cS})];const u=c&&(c.l?.Target||String(c.f||'').match(/HYPERLINK\("([^"]+)"/i)?.[1]);if(u&&/^https?:/.test(u))out.push(u)}if(cA>=0){const c=W[XLSX.utils.encode_cell({r:rn-1,c:cA})];const t=String(c?.l?.Target||'')+' '+String(c?.v||'');out.push(...(t.match(/https?:\/\/[^\s;]+/g)||[]))}return [...new Set(out)]};
+  const ids=Object.values(colMap[sh]);const isT='_enrollment' in rows[0];
+  rows.forEach((row,i)=>{const rowN=i+2;const u=String(row._uid||'').trim();if(!/^[A-Za-z][A-Za-z0-9]{10}$/.test(u)){if(Object.values(row).some(v=>String(v).trim()))bad++;return}
+   const status=String(row['Qualité des données']||'').trim();if(status==='Supprimé'){gone++;return}
+   const vals={};for(const [col,id] of Object.entries(colMap[sh])){const f=ATT[id]||DE[id];if(f&&row[col]!==''&&row[col]!=null){const v=back(f,row[col]);if(v)vals[id]=v}}
+   const fileUpd=iso(row._modifie_iso);const it={sh,rowN,uid:u,fileUpd,status,kind:isT?'tei':'evt'};const rl=linksAt(rowN);
+   if(isT){const pid=(CFG.p.find(p=>p.n===ctxOf[sh])||CFG.p.find(p=>p.a.some(a=>a[0]===ids[0])))?.id;if(!pid){bad++;return}const o=RECS.find(x=>x.uid===u);
+    const link=links().find(l=>l.label===row._lien);const ou=row._ou_uid||o?.ou||'',dt=row['Date d’inscription']||o?.enrolledAt||'';
+    it.ch=diff(o?.attrs,vals);if(o&&o.ou!==ou)it.ch.push(['_ou',o.ou,ou]);if(o&&o.enrolledAt!==dt)it.ch.push(['_date',o.enrolledAt,dt]);
+    it.fix=status==='OK'&&!!o&&(o.review||(o.ocrQc||[]).length>0);it.old=o;
+    it.obj={...(o||{}),uid:u,enrollment:row._enrollment||o?.enrollment||uid(),program:pid,ou,enrolledAt:dt,createdAt:iso(row._cree_iso)||o?.createdAt||nowIso(),agent:row.Agent||o?.agent||'',parent:row._parent_uid||'',linkId:link?.id||o?.linkId||'',attrs:vals,photos:o?.photos||[],rlinks:rl.length?rl:(o?.rlinks||[]),src:o?.src||'import',...keepOcr(o,row,sh,vals)};
+    it.who=recTitle({...it.obj})}
+   else{const stId=String(ctxOf[sh]||'').match(/\[(\w{11})\]/)?.[1];const st=stId&&Object.values(PROG).flatMap(p=>p.s).find(s=>s.id===stId);if(!st){bad++;return}const o=EVTS.find(x=>x.uid===u);
+    const ou=row._ou_uid||o?.ou||'',dt=row['Date de l’événement']||o?.date||'';
+    it.ch=diff(o?.values,vals);if(o&&o.ou!==ou)it.ch.push(['_ou',o.ou,ou]);if(o&&o.date!==dt)it.ch.push(['_date',o.date,dt]);
+    it.fix=status==='OK'&&!!o&&(o.review||(o.ocrQc||[]).length>0);it.old=o;it.st=st;
+    it.obj={...(o||{}),uid:u,tei:row._tei_uid||o?.tei,program:st.prog,stage:st.id,ou,date:dt,createdAt:iso(row._cree_iso)||o?.createdAt||nowIso(),agent:row.Agent||o?.agent||'',values:vals,photos:o?.photos||[],rlinks:rl.length?rl:(o?.rlinks||[]),src:o?.src||'import',...keepOcr(o,row,sh,vals)};
+    it.who=String(row.Dossier||'')+' · '+st.n}
+   it.act=!it.old?'new':(it.ch.length||it.fix)?(it.fileUpd&&it.old.updatedAt>it.fileUpd?'conflict':'upd'):'same';
+   const prev=seen.get(u);if(prev){if((prev.fileUpd||'')>=(it.fileUpd||'')){it.act='dup'}else{prev.act='dup';seen.set(u,it)}}else seen.set(u,it);
+   plan.push(it)})}
+ return {plan,bad,gone,count:k=>plan.filter(p=>p.act===k).length}}
+const chLabel=k=>k==='_ou'?'Unité d’organisation':k==='_date'?'Date':fLabel(k)||k;
+const chText=(it,ch)=>ch.map(([k,a,b])=>{const f=ATT[k]||DE[k];const sv=v=>f?showVal(f,v):k==='_ou'?ouName(v):v;return `${chLabel(k)} : « ${sv(a)||'vide'} » → « ${sv(b)||'vide'} »`}).join(' ; ');
+async function applyPlan(plan,opt,src){const by=S.agent||S.gEmail||'';const at=nowIso();const res={ajout:0,fusion:0,conflit:0,same:0,skipC:0,skipA:0,dup:0};
+ for(const it of plan){
+  if(it.act==='same'){it.res='Inchangé';res.same++;continue}if(it.act==='dup'){it.res='Doublon dans le fichier (version la plus récente gardée)';res.dup++;continue}
+  if(it.act==='conflict'&&opt.conflict!=='file'){it.res='Ignoré : modifié depuis sur cet appareil';res.skipC++;continue}
+  if(it.act!=='new'&&opt.mode==='add'){it.res='Ignoré : mode « ajouter seulement »';res.skipA++;continue}
+  const act=it.act==='new'?'Ajout':it.act==='conflict'?'Remplacement (conflit)':'Fusion';
+  const o=it.obj;o.updatedAt=opt.keepTime&&it.fileUpd?it.fileUpd:nowIso();o.hist=[...(it.old?.hist||[]),{at,by,src,act,ch:it.act==='new'?[]:it.ch,row:it.sh+' ligne '+it.rowN}].slice(-40);
+  if(it.kind==='tei'){o.qc=qcRun('tei',o);await put('records',o.uid,o);const k=RECS.findIndex(x=>x.uid===o.uid);if(k>=0)RECS[k]=o;else RECS.push(o)}
+  else{if(PROG[o.program].ev&&!RECS.find(x=>x.uid===o.tei)){const rr={uid:o.tei||uid(),enrollment:uid(),program:o.program,attrs:{},enrolledAt:o.date,ou:o.ou,createdAt:o.createdAt,updatedAt:o.updatedAt,agent:o.agent,parent:'',linkId:'',photos:[],single:true,src:'import'};o.tei=rr.uid;await put('records',rr.uid,rr);RECS.push(rr)}
+   o.qc=qcRun('evt',o,RECS.find(x=>x.uid===o.tei));await put('events',o.uid,o);const k=EVTS.findIndex(x=>x.uid===o.uid);if(k>=0)EVTS[k]=o;else EVTS.push(o)}
+  if(opt.keepTime&&it.fileUpd){GS[o.uid]=o.updatedAt}
+  it.res=act;res[it.act==='new'?'ajout':it.act==='conflict'?'conflit':'fusion']++}
+ await put('kv','gsync',GS);
+ const det=`${res.ajout} ajout(s), ${res.fusion} fusion(s), ${res.conflit} remplacement(s), ${res.same} inchangé(s), ${res.skipC+res.skipA} ignoré(s)`;
+ await gLog(opt.keepTime?'Récupération de la consolidation':'Import Excel nettoyé',src,det);await refresh();res.det=det;return res}
+async function tracesWorkbook(buf,src,plan,opt){const wb=new ExcelJS.Workbook();try{await wb.xlsx.load(buf)}catch(e){}
+ const name='Traces d’import';let ws=wb.getWorksheet(name);if(!ws){ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:1}]});ws.addRow(['Date de l’import','Fichier','Agent','Mode','Feuille','Ligne','UID','Dossier / fiche','Résultat','Modifications (avant → après)']);
+  ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD)});[18,26,18,18,26,7,14,30,30,80].forEach((w,i)=>ws.getColumn(i+1).width=w);ws.getColumn(10).alignment={wrapText:true,vertical:'top'}}
+ const d=fmtDt(nowIso()),mode=opt.mode==='add'?'Ajouter seulement':'Fusionner'+(opt.conflict==='file'?' (fichier prioritaire)':'');
+ for(const it of plan){const r=ws.addRow([d,src,S.agent||'',mode,it.sh,it.rowN,it.uid,it.who||'',it.res||'',it.act==='new'?'Nouvelle fiche':chText(it,it.ch)]);
+  const col=/^Ajout/.test(it.res)?C_OK:/^(Fusion|Remplacement)/.test(it.res)?'FFDCE6FF':/^Ignoré/.test(it.res)?C_WARN:null;if(col)r.getCell(9).fill=FILL(col)}
+ return new Blob([await wb.xlsx.writeBuffer()],{type:XMIME})}
+async function runImport(buf,src,o={}){let an;try{an=await analyzeXlsx(buf)}catch(e){toast('Import impossible : '+e.message);return null}
+ const c=an.count;const n=an.plan.length;if(!n){toast('Aucune ligne exploitable dans ce fichier');return null}
+ const sample=an.plan.filter(p=>p.act==='upd'||p.act==='conflict').slice(0,6);
+ const k=await dialog(`<h3 style="font-size:19px;margin:0 0 8px">${esc(o.title||'Charger des données Excel nettoyées')}</h3><p class="small mut" style="margin-top:0">${esc(src)}</p>
+  <table class="t small"><tbody><tr><td>Nouvelles fiches</td><td><b>${c('new')}</b></td></tr><tr><td>Fiches corrigées à fusionner</td><td><b>${c('upd')}</b></td></tr><tr><td>Conflits (modifiées depuis sur cet appareil)</td><td><b>${c('conflict')}</b></td></tr><tr><td>Sans changement</td><td>${c('same')}</td></tr>${c('dup')?`<tr><td>Doublons dans le fichier</td><td>${c('dup')}</td></tr>`:''}${an.bad?`<tr><td>Lignes illisibles</td><td>${an.bad}</td></tr>`:''}${an.gone?`<tr><td>Marquées « Supprimé »</td><td>${an.gone} (ignorées)</td></tr>`:''}</tbody></table>
+  ${sample.length?`<details style="margin-top:8px"><summary class="small">Exemples de modifications</summary><ul class="small">${sample.map(p=>`<li><b>${esc(p.who)}</b> : ${esc(chText(p,p.ch)||'validation qualité')}</li>`).join('')}</ul></details>`:''}
+  <div class="f" style="margin-top:12px"><span class="l" style="font-weight:500">Mode</span><label class="chk" style="display:block"><label><input type="radio" name="imM" value="merge" checked> Consolider : ajouter les nouvelles fiches et fusionner les corrections</label><br><label><input type="radio" name="imM" value="add"> Ajouter seulement les nouvelles fiches</label></label></div>
+  ${c('conflict')?`<div class="f"><span class="l" style="font-weight:500">En cas de conflit</span><select class="i" id="imC"><option value="keep">Garder la version de l’appareil</option><option value="file">Prendre la version du fichier</option></select></div>`:''}
+  <p class="small mut">Chaque ajout ou correction est tracé : historique du dossier, journal de l’espace partagé${o.keepTime?'':' et feuille « Traces d’import » ajoutée au fichier nettoyé'}.</p>`,[['Annuler',''],['Importer','ok','p']]);
+ if(k!=='ok')return null;const opt={mode:document.querySelector('input[name=imM]:checked')?.value||'merge',conflict:$('#imC')?.value||'keep',keepTime:!!o.keepTime};
+ const res=await applyPlan(an.plan,opt,src);let tb=null,tname='';
+ if(!o.keepTime&&window.ExcelJS){try{tb=await tracesWorkbook(buf,src,an.plan,opt);tname=src.replace(/\.xlsx$/i,'')+'_traces_'+today()+'.xlsx';if(gWs())await gQueue(['Exports - nettoyés'],tname,tb)}catch(e){tb=null}}
+ const r=await dialog(`<h3 style="font-size:19px;margin:0 0 8px">Import terminé</h3><p>${esc(res.det)}.</p>${tb?`<p class="small mut">Le fichier nettoyé, complété par la feuille « Traces d’import », ${gWs()?'sera archivé dans Drive (dossier « Exports - nettoyés ») à la prochaine synchronisation. ':''}Vous pouvez aussi le télécharger.</p>`:''}`,tb?[['Fermer',''],['Télécharger le fichier tracé','dl','p']]:[['Fermer','']]);
+ if(r==='dl')await saveFile(tname,tb);render();return res}
+
+/* ================= écran Google Drive (paramètres) ================= */
+function gCardHtml(){const ws=gWs(),on=gOk(),cid=gCid();const {rc,ev}=pending();
+ const st=!cid?'<b>Non configuré.</b> Il manque l’identifiant client OAuth fourni par le coordinateur (voir « Réglage technique »).':!on?(S.gEmail?`Compte <b>${esc(S.gEmail)}</b> : session expirée, reconnectez-vous.`:'Aucun compte Google connecté.'):`Connecté : <b>${esc(S.gEmail)}</b>.`;
+ return `<div class="card" id="gCard"><h3 style="font-size:18px">Synchronisation Google Drive</h3>
+ <p class="small mut">Chaque agent de saisie connecte son propre compte Google à l’espace partagé de la zone : ses fiches alimentent la feuille de consolidation Google Sheets, ses scans sont archivés dans le Drive, classés par type de fiche puis par mois.${gBlocked()?' <b class="err">Cette page de démonstration ne peut pas joindre Google : utilisez la version installée depuis GitHub.</b>':''}</p>
+ <p class="small">${st}</p>
+ ${ws?`<p class="small">Espace : <b>${esc(ws.name||'')}</b> · <a href="https://drive.google.com/drive/folders/${esc(ws.folderId)}" target="_blank" rel="noopener">dossier Drive</a>${ws.sheetId?` · <a href="https://docs.google.com/spreadsheets/d/${esc(ws.sheetId)}" target="_blank" rel="noopener">feuille de consolidation</a>`:''}<br>
+  En attente : ${rc.length} dossier(s), ${ev.length} événement(s). Dernière synchronisation : ${S.gLastSync?esc(fmtDt(S.gLastSync)):'jamais'}.${S.gErr?`<br><span class="err">Dernière erreur : ${esc(S.gErr)}</span>`:''}</p>`:''}
+ <div class="row">${cid&&!on?`<button class="btn p s" id="gIn">${S.gEmail?'Se reconnecter':'Connecter mon compte Google'}</button>`:''}
+ ${on&&ws?`<button class="btn p s" id="gSy">Synchroniser maintenant</button><button class="btn s" id="gPl">Récupérer les données consolidées</button>`:''}
+ ${on?`<button class="btn s" id="gOut">Déconnecter</button>`:''}</div>
+ ${ws?`<label class="chk" style="display:flex;margin-top:10px"><label><input type="checkbox" id="gAu" ${S.gAuto!==false?'checked':''}>Synchroniser automatiquement (après chaque enregistrement et toutes les 15 minutes, si réseau)</label></label>`:''}
+ ${on&&!ws?`<div class="grid" style="margin-top:12px"><div><p class="small"><b>Coordinateur</b> : créer l’espace partagé (dossier, sous-dossiers, feuille de consolidation) dans votre Drive.</p><input class="i" id="gNm" value="Saisie Tracker - ZS Watsa"><button class="btn s" id="gNew" style="margin-top:8px">Créer l’espace partagé</button></div>
+  <div><p class="small"><b>Agent de saisie</b> : collez le lien d’invitation reçu par e-mail (ou le lien du dossier partagé).</p><input class="i" id="gJl" placeholder="https://…?join=…"><button class="btn s" id="gJn" style="margin-top:8px">Rejoindre l’espace</button></div></div>`:''}
+ ${!ws&&!on&&cid?`<p class="small mut">Agent de saisie : vous pouvez aussi ouvrir directement le lien d’invitation reçu par e-mail.</p>`:''}
+ ${ws?`<details style="margin-top:10px"><summary class="small">Inviter des agents de saisie</summary><p class="small mut">Le dossier est partagé en écriture avec chaque adresse, qui reçoit un e-mail contenant le lien d’invitation. Pendant la phase de test Google, ces adresses doivent aussi figurer parmi les utilisateurs test du projet Google Cloud.</p><textarea class="i" id="gEm" placeholder="agent1@gmail.com, agent2@gmail.com"></textarea><div class="row" style="margin-top:8px">${on?'<button class="btn s" id="gInv">Envoyer les invitations</button>':''}<button class="btn s" id="gCp">Copier le lien d’invitation</button></div><p class="small" id="gInvR"></p></details>`:''}
+ <details style="margin-top:10px"><summary class="small">Réglage technique</summary><label class="f" style="margin-top:8px"><span class="l small">Identifiant client OAuth (…apps.googleusercontent.com)</span><input class="i" id="gCid" value="${esc(S.gClientId||'')}" placeholder="${esc(GCONF.clientId||'non défini dans google-config.json')}"></label><div class="row"><button class="btn s" id="gCs">Enregistrer l’identifiant</button>${ws?'<button class="btn s d" id="gQuit">Quitter l’espace partagé</button>':''}</div></details></div>`}
+function gCardBind(){const w=async(btn,fn)=>{const b=$(btn);if(!b)return;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){toast(e.message||String(e));S.gErr=e.message||String(e)}b.disabled=false;gBadge();if(VIEW.v==='settings')render()}};
+ w('#gIn',gSignIn);w('#gSy',()=>gSync({noRender:true}));w('#gOut',async()=>gSignOut());
+ w('#gPl',async()=>{toast('Téléchargement de la feuille de consolidation…');const buf=await gPull();await runImport(buf,'Consolidation Google Sheet · '+(gWs().name||''),{keepTime:true,title:'Récupérer les données consolidées'})});
+ w('#gNew',async()=>{const ws=await gCreateWs($('#gNm').value.trim());toast('Espace créé : '+ws.name);gSoon(500)});
+ w('#gJn',async()=>{const ws=parseJoin($('#gJl').value);if(!ws)throw new Error('Lien non reconnu');if(ws.clientId&&!S.gClientId)S.gClientId=ws.clientId;S.gWs={folderId:ws.folderId,sheetId:ws.sheetId,name:ws.name};await put('kv','gfolders',{});
+  try{await gCheckWs()}catch(e){S.gWs=null;await saveSettings();throw e}await gLog('Appareil relié à l’espace',S.gWs.name,'');toast('Appareil relié à l’espace '+S.gWs.name);gSoon(500)});
+ w('#gInv',async()=>{const em=$('#gEm').value.split(/[\s,;]+/).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));if(!em.length)throw new Error('Aucune adresse e-mail valide');const r=await gInvite(em);toast(r.join(' · '))});
+ const cp=$('#gCp');if(cp)cp.onclick=async()=>{const l=wsLink(gWs());try{await navigator.clipboard.writeText(l);toast('Lien copié')}catch(e){$('#gInvR').textContent=l}};
+ const au=$('#gAu');if(au)au.onchange=async e=>{S.gAuto=e.target.checked;await saveSettings();if(S.gAuto)gSoon(1000)};
+ w('#gCs',async()=>{S.gClientId=$('#gCid').value.trim();await saveSettings();toast('Identifiant enregistré')});
+ w('#gQuit',async()=>{if(!await confirmBox('Détacher cet appareil de l’espace partagé ? Les données restent sur l’appareil et dans le Drive.','Détacher'))return;S.gWs=null;await put('kv','gfolders',{});await saveSettings()})}
 
 /* ================= téléchargement ================= */
 let DL=null;
@@ -849,8 +1117,10 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
  <label class="f"><span class="l">Programme enfant</span><select class="i" id="lC">${CFG.p.map(p=>`<option value="${p.id}">${esc(p.short)}</option>`).join('')}</select></label></div>
  <div class="row"><label class="f" style="flex:1"><span class="l">Champ du parent</span><select class="i" id="lA"></select></label><label class="f" style="flex:1"><span class="l">→ champ de l'enfant</span><select class="i" id="lB"></select></label><button class="btn s" id="lAdd" type="button">+ paire</button></div><p class="small" id="lPairs"></p><button class="btn p s" id="lSave" type="button">Créer le lien</button></details>
  <div class="row" style="margin-top:10px"><button class="btn s" id="lReset">Rétablir les liens par défaut</button></div></div>
+ ${gCardHtml()}
  <div class="card"><h3 style="font-size:18px">Données de l'appareil</h3><p class="small mut" id="quota">${RECS.length} dossier(s), ${EVTS.length} événement(s). Stockage ${idb?'persistant (IndexedDB)':'temporaire : les données seront perdues à la fermeture, exportez-les'}.</p><button class="btn s d" id="wipe">Effacer toutes les données</button></div>`;
  try{navigator.storage?.estimate?.().then(q=>{if(q&&q.quota)$('#quota')?.insertAdjacentText('beforeend',` Espace utilisé : ${(q.usage/1048576).toFixed(1)} Mo sur ${(q.quota/1048576).toFixed(0)} Mo.`)})}catch(e){}
+ gCardBind();
  $('#sv').onclick=async()=>{S.agent=$('#ag').value.trim();S.ou=$('#ouDef').value;await saveSettings();toast('Paramètres enregistrés')};
  $('#spin').onclick=async()=>{const v=$('#np').value;if(!/^\d{4,8}$/.test(v)){toast('Le code doit contenir 4 à 8 chiffres');return}S.pinHash=await sha(v);await saveSettings();toast('Code PIN activé');render()};
  if($('#rpin'))$('#rpin').onclick=async()=>{if(!await confirmBox('Retirer le code PIN ? Toute personne ayant le téléphone pourra lire les fiches.','Retirer'))return;S.pinHash='';await saveSettings();render()};
@@ -864,7 +1134,9 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v6';
+const APP_V='tracker-offline-v7';
+/* accès de test, uniquement sur la machine du développeur */
+if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}
  let newer=!!reg.waiting;const ctl=navigator.serviceWorker.controller;
  if(!newer&&ctl){const v=await new Promise(res=>{const ch=new MessageChannel();ch.port1.onmessage=e=>res(e.data);try{ctl.postMessage({type:'version'},[ch.port2])}catch(e){res(null)}setTimeout(()=>res(null),2000)});newer=!!v&&v!==APP_V}
@@ -874,6 +1146,8 @@ const net=()=>{const on=navigator.onLine;$('#net').classList.toggle('off',!on);$
  try{const [c,o]=await Promise.all([fetch('config.json').then(r=>r.json()),fetch('ou.json').then(r=>r.json())]);OU=o;buildCfg(saved||c)}catch(e){if(saved)buildCfg(saved);else{$('#app').innerHTML='<div class="card err">Configuration introuvable. Ouvrez l’application une première fois avec du réseau.</div>';return}}
  try{buildLogic(await fetch('dhis2-logic.json').then(r=>r.json()))}catch(e){buildLogic(null)}
  await refresh();try{history.replaceState({v:VIEW},'')}catch(e){}render();
+ gInit().catch(e=>console.warn('gInit',e));
+ $('#gst').onclick=async()=>{try{if(!gOk())await gSignIn();await gSync()}catch(e){toast(e.message||String(e));go({v:'settings'})}};
  try{if(idb&&navigator.storage?.persist)navigator.storage.persist()}catch(e){}
  try{if('serviceWorker' in navigator&&!/claude/.test(location.hostname)){const reg=await navigator.serviceWorker.register('sw.js');const hadCtl=CTL0;
   navigator.serviceWorker.addEventListener('controllerchange',checkUpd);

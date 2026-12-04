@@ -14,7 +14,9 @@ Fonctions : application des règles de programme DHIS2 (champs masqués, obligat
 
 Fichiers de configuration : `config.json` (programmes, champs, listes), `ou.json` (unités de la ZS Watsa), `dhis2-logic.json` (règles et variables de programme exportées de DHIS2). Les anomalies de paramétrage relevées dans DHIS2 sont décrites dans `ANALYSE_REGLES.md`.
 
-Aucune donnée de patient n'est stockée dans ce dépôt : les saisies restent dans le navigateur de chaque appareil jusqu'à l'export.
+Synchronisation Google Drive (facultative) : chaque agent de saisie connecte son compte Google à l'espace partagé de la zone. Ses fiches alimentent une feuille de consolidation Google Sheets (une ligne par fiche, identifiée par `_uid`), ses scans sont archivés dans le Drive, classés par type de fiche puis par mois, avec un bandeau d'identification. Les exports Excel, bruts et nettoyés, contiennent le lien vers la fiche scannée. Le bouton « Charger des données Excel nettoyées » ajoute ou fusionne les corrections en traçant chaque modification. Mise en place : `GOOGLE_DRIVE.md`.
+
+Aucune donnée de patient n'est stockée dans ce dépôt : les saisies restent dans le navigateur de chaque appareil, et dans le Drive de l'espace partagé si la synchronisation est activée.
 
 Installation : ouvrir l'adresse GitHub Pages une première fois avec du réseau, puis « Ajouter à l'écran d'accueil ».
 
