@@ -100,3 +100,9 @@ Anomalie supplémentaire (accident de travail) : la règle « Masquer Décès si
 4. Supprimer les règles vides ou sans effet.
 5. Paramétrer le programme « Synthèse des mouvements aux PoE » (aucun champ) ou le retirer.
 6. Après correction, régénérer `dhis2-logic.json` (même requête que l'export initial) pour mettre l'application à jour.
+
+## Contacts MVE : remarques complémentaires (décembre 2026)
+
+- **Température** (`HeM3XSBCGlD`, étape « Suivi journalier des contacts ») est typée `INTEGER_POSITIVE` dans DHIS2 : une valeur comme 37,6 °C ne peut pas être enregistrée. L'application arrondit à l'entier le plus proche. Recommandation : passer ce champ en `NUMBER`.
+- **« Est-ce que c'est le dernier jour de suivi ? »** (`RLo66HizupL`) est rendu obligatoire par une règle de programme. L'application enregistre « Non » quand la case n'est pas cochée, pour respecter cette règle.
+- La fiche papier « Identification et suivi individuel des contacts » correspond à un seul programme : partie 1 = inscription, partie 2 = étape répétable « Suivi journalier ». L'application les présente comme deux écrans distincts sans modifier la structure DHIS2.
