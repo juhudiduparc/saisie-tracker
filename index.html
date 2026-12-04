@@ -59,6 +59,7 @@ main{max-width:940px;margin:0 auto;padding:18px max(4vw,14px) 90px}
 </header>
 <nav class="tabs" id="tabs">
   <button data-v="home" aria-current="true">Programmes</button>
+  <button data-v="batch">Scans en masse</button>
   <button data-v="search">Rechercher</button>
   <button data-v="export">Exporter / importer</button>
   <button data-v="settings">Paramètres</button>
@@ -100,6 +101,8 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}table.t td,table.t th
 </style>
 <style>
 .wrn{color:var(--warn);font-size:13px;margin-top:4px}
+.qb{font-size:12px;border-radius:99px;padding:3px 9px;white-space:nowrap;font-weight:600}.qb.e{background:light-dark(#fde2e1,#4a1714);color:var(--err)}.qb.w{background:light-dark(#fff1d2,#3a2e0c);color:var(--warn)}.qb.o{background:light-dark(#e3f4e8,#103020);color:var(--ok)}
+.qcbox{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--zone);font-size:14px}.qcbox ul{margin:6px 0 0;padding-left:18px}.qcbox li{margin:2px 0}
 .warnTag{font-size:12px;color:var(--warn);font-weight:600}
 .banner.warn{border-left-color:var(--warn)}
 .dim{opacity:.6}
@@ -121,9 +124,11 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}table.t td,table.t th
 <dialog id="dlg"><div id="dlgB"></div><div class="row" style="margin-top:14px;justify-content:flex-end" id="dlgA"></div></dialog>
 <script src="lib/xlsx.full.min.js" defer></script>
 <script src="lib/tesseract.min.js" defer></script>
+<script src="lib/exceljs.min.js" defer></script>
 <script>
 {
 /* ================= utilitaires ================= */
+const CTL0=!!(navigator.serviceWorker&&navigator.serviceWorker.controller);
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -219,8 +224,8 @@ function runRules(ctx){const out={hide:new Set(),hideSec:new Set(),hideStage:new
   if(v.src==='NS'){const e=l.find(e=>e.stage===v.stage&&e.values[v.fid]);return e?e.values[v.fid]:''}
   if(v.src==='PE'){const cd=ctx.evDate||today();const e=l.find(e=>!e.cur&&(e.date||'')<=cd&&e.id!==ctx.evId&&e.values[v.fid]);return e?e.values[v.fid]:''}return ''};
  const G=name=>{const r=raw(name);const v=vars[name];const f=fieldOf(v);const vt=f?f.vt:(v?.vt||'TEXT');
-  if(r===''||r==null){if(/INTEGER|NUMBER|PERCENTAGE/.test(vt))return 0;if(vt==='BOOLEAN'||vt==='TRUE_ONLY')return false;return ''}
-  if(vt==='BOOLEAN'||vt==='TRUE_ONLY')return r==='true'||r===true;if(/INTEGER|NUMBER|PERCENTAGE/.test(vt)&&!isNaN(+r))return +r;
+  if(r===''||r==null){if(isNum(vt))return 0;if(vt==='BOOLEAN'||vt==='TRUE_ONLY')return false;return ''}
+  if(vt==='BOOLEAN'||vt==='TRUE_ONLY')return r==='true'||r===true;if(isNum(vt)&&!isNaN(+r))return +r;
   if(f&&f.os&&v&&!v.code){const m=new Map(optPairs(f.os));return String(r).split(',').map(x=>m.get(x)??x).join(',')}return r};
  const H=name=>{const r=raw(name);return r!==''&&r!=null};
  const L=name=>{const v=vars[name];if(!v)return '';const e=evs().find(e=>e.values[v.fid]);return e?e.date:''};
@@ -240,7 +245,7 @@ function runRules(ctx){const out={hide:new Set(),hideSec:new Set(),hideStage:new
 
 window.__engine={compileExpr,runRules,get rules(){return RULES}};
 /* ================= champs de formulaire ================= */
-const BIG=60;
+const BIG=60;const isNum=vt=>/^(INTEGER|NUMBER$|PERCENTAGE$)/.test(vt||'');
 function fieldHtml(f,v,pre){const id=pre+f.id;const req=`<span class="req" ${f.req?'':'hidden'}> *</span>`;const lab=`<span class="l">${esc(cleanLabel(f.n))}${req}</span>`;v=v??'';const W=h=>`<div class="fld" data-fid="${f.id}">${h}<div class="rmsg"></div></div>`;
  if(f.vt==='MULTI_TEXT'&&f.os){const sel=new Set(String(v).split(',').filter(Boolean));return W(`<div class="f">${lab}<div class="chk">${optPairs(f.os).map(([c,n])=>`<label data-opt="${esc(c)}"><input type="checkbox" name="${id}" value="${esc(c)}" ${sel.has(c)?'checked':''}>${esc(n)}</label>`).join('')}</div></div>`)}
  if(f.os){const o=optPairs(f.os);if(!o.length)return W(`<label class="f">${lab}<input class="i" id="${id}" value="${esc(v)}" placeholder="Liste non chargée : saisir le code"></label>`);
@@ -296,7 +301,7 @@ async function go(v,opt={}){if(DIRTY&&!opt.force){if(!await confirmBox('Des modi
 addEventListener('popstate',async e=>{const v=e.state?.v||{v:'home'};if(DIRTY){const ok=await confirmBox('Des modifications ne sont pas enregistrées. Quitter le formulaire ? (un brouillon est conservé)','Quitter');if(!ok){try{history.pushState({v:VIEW},'')}catch(er){}return}}DIRTY=false;go(v,{pop:true,force:true})});
 addEventListener('beforeunload',e=>{if(DIRTY){e.preventDefault();e.returnValue=''}});
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)go({v:b.dataset.v})};
-function render(){const old=$('#app');const a=old.cloneNode(false);old.replaceWith(a);const f={home:vHome,list:vList,rec:vRec,form:vForm,search:vSearch,export:vExport,settings:vSettings}[VIEW.v]||vHome;a.innerHTML='';f(a)}
+function render(){const old=$('#app');const a=old.cloneNode(false);old.replaceWith(a);const f={batch:vBatch,home:vHome,list:vList,rec:vRec,form:vForm,search:vSearch,export:vExport,settings:vSettings}[VIEW.v]||vHome;a.innerHTML='';f(a)}
 function exportNag(){const n=RECS.filter(r=>!S.lastExport||r.updatedAt>S.lastExport).length+EVTS.filter(e=>!S.lastExport||e.updatedAt>S.lastExport).length;const el=$('#nag');if(!el)return;
  const days=S.lastExport?Math.floor((Date.now()-new Date(S.lastExport))/864e5):null;el.hidden=!(n>0&&(days===null||days>=3));el.textContent=`${n} élément(s) jamais exporté(s)${days!==null?' · dernier export il y a '+days+' j':''}. Exportez pour ne rien perdre en cas de panne du téléphone.`}
 
@@ -309,11 +314,11 @@ function vHome(a){
 
 /* ================= liste ================= */
 function vList(a){const p=PROG[VIEW.p];let q='';
- a.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:12px"><button class="btn s" id="back">← Programmes</button><button class="btn p" id="new">+ Nouveau dossier</button></div><h2 style="font-size:26px;margin-bottom:6px">${esc(p.n)}</h2><p class="mut small" style="margin-top:0">Entité : ${esc(p.te)}</p>${LOGIC&&!progOus(p.id)?'<div class="banner warn">Ce programme n’est assigné à aucune unité de la ZS Watsa dans DHIS2 : la saisie fonctionne, mais l’import dans DHIS2 sera refusé tant que l’administrateur n’a pas assigné les unités.</div>':''}<input class="i" id="q" placeholder="Filtrer par nom, identifiant, téléphone…" style="margin-bottom:12px"><div class="list" id="l"></div>`;
- const draw=()=>{const rs=RECS.filter(r=>r.program===p.id&&(!q||norm(JSON.stringify(r.attrs)+' '+r.uid).includes(q))).sort((x,y)=>y.updatedAt.localeCompare(x.updatedAt));
-  $('#l').innerHTML=rs.length?rs.slice(0,300).map(r=>{const ne=EVTS.filter(e=>e.tei===r.uid).length;return `<button class="it" data-r="${r.uid}"><span><span style="font-weight:600">${esc(recTitle(r))}</span><br><span class="m">${esc(ouName(r.ou))} · inscrit le ${esc(r.enrolledAt)} · ${ne} évt</span></span><span class="tag">${r.uid}</span></button>`}).join('')+(rs.length>300?`<p class="mut small">${rs.length-300} autres : affinez le filtre.</p>`:''):'<p class="mut">Aucun dossier. Touchez « Nouveau dossier ».</p>';
+ a.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:12px"><button class="btn s" id="back">← Programmes</button><button class="btn p" id="new">+ Nouveau dossier</button></div><h2 style="font-size:26px;margin-bottom:6px">${esc(p.n)}</h2><p class="mut small" style="margin-top:0">Entité : ${esc(p.te)}</p>${LOGIC&&!progOus(p.id)?'<div class="banner warn">Ce programme n’est assigné à aucune unité de la ZS Watsa dans DHIS2 : la saisie fonctionne, mais l’import dans DHIS2 sera refusé tant que l’administrateur n’a pas assigné les unités.</div>':''}<div class="row" style="margin-bottom:12px"><input class="i" id="q" placeholder="Filtrer par nom, identifiant, téléphone…" style="flex:1 1 220px"><select class="i" id="qf" style="flex:0 1 200px"><option value="">Tous les dossiers</option><option value="E">Avec erreurs</option><option value="W">Erreurs ou à vérifier</option><option value="S">Issus d'un scan</option></select></div><div class="list" id="l"></div>`;let qf='';
+ const lvOf=r=>qcLevel([...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r))]);const draw=()=>{const rs=RECS.filter(r=>r.program===p.id&&(!q||norm(JSON.stringify(r.attrs)+' '+r.uid).includes(q))&&(!qf||(qf==='S'?/scan/.test(r.src||''):qf==='E'?lvOf(r)===QLV.ERR:lvOf(r)!==QLV.OK))).sort((x,y)=>y.updatedAt.localeCompare(x.updatedAt));
+  $('#l').innerHTML=rs.length?rs.slice(0,300).map(r=>{const ne=EVTS.filter(e=>e.tei===r.uid).length;return `<button class="it" data-r="${r.uid}"><span><span style="font-weight:600">${esc(recTitle(r))}</span><br><span class="m">${esc(ouName(r.ou))} · inscrit le ${esc(r.enrolledAt)} · ${ne} évt${r.src==='scan'?' · scan':''}</span></span>${qcBadge([...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r))])}<span class="tag">${r.uid}</span></button>`}).join('')+(rs.length>300?`<p class="mut small">${rs.length-300} autres : affinez le filtre.</p>`:''):'<p class="mut">Aucun dossier. Touchez « Nouveau dossier ».</p>';
   a.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>go({v:'rec',r:b.dataset.r}))};
- draw();$('#q').oninput=e=>{q=norm(e.target.value);draw()};$('#back').onclick=()=>go({v:'home'});$('#new').onclick=()=>go({v:'form',p:p.id,kind:'tei'})}
+ draw();$('#q').oninput=e=>{q=norm(e.target.value);draw()};$('#qf').onchange=e=>{qf=e.target.value;draw()};$('#back').onclick=()=>go({v:'home'});$('#new').onclick=()=>go({v:'form',p:p.id,kind:'tei'})}
 
 /* ================= recherche ================= */
 function vSearch(a){a.innerHTML=`<h2 style="font-size:26px;margin-bottom:12px">Rechercher un dossier</h2><input class="i" id="q" placeholder="Nom, téléphone, identifiant, n° épid…" autofocus><div class="list" id="l" style="margin-top:12px"></div>`;
@@ -331,6 +336,7 @@ async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'}
  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="font-size:24px">${esc(recTitle(r))}</h2><span class="tag">${r.uid}</span></div>
  <p class="mut small">${esc(p.n)} · ${esc(ouName(r.ou))} · inscrit le ${esc(r.enrolledAt)} · saisi par ${esc(r.agent||'—')}</p>
  <dl class="kv">${p.a.filter(x=>r.attrs[x[0]]).map(x=>`<dt>${esc(cleanLabel(x[1]))}</dt><dd>${esc(showVal(ATT[x[0]],r.attrs[x[0]]))}</dd>`).join('')}</dl>
+ ${(()=>{const all=[...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r).map(q=>({...q,ev:e})))];if(!all.length)return '<p class="small" style="color:var(--ok)">Contrôle qualité : aucune anomalie.</p>';return `<div class="qcbox"><b>Contrôle qualité : ${qcLevel(all)}</b> (${all.length} anomalie${all.length>1?'s':''})<ul>${all.map(q=>`<li class="${q.lvl==='err'?'err':'wrn'}">${q.ev?esc(PROG[r.program].s.find(s=>s.id===q.ev.stage)?.n+' du '+q.ev.date)+' · ':''}${esc(qcText(q))}</li>`).join('')}</ul></div>`})()}
  <div class="row" style="margin-top:12px"><button class="btn s" id="edit">Modifier l'inscription</button><button class="btn s d" id="delR">Supprimer</button></div><div id="ph"></div></div>
  ${p.s.map(s=>{const es=EVTS.filter(e=>e.tei===r.uid&&e.stage===s.id).sort((x,y)=>y.date.localeCompare(x.date));const hid=ru.hideStage.has(s.id);const can=!hid&&(s.r||!es.length);
   return `<div class="card ${hid&&!es.length?'dim':''}"><div class="row" style="justify-content:space-between"><h3 style="font-size:18px">${esc(s.n)} <span class="mut small">${s.r?'(répétable)':''}</span></h3>${can?`<button class="btn s p" data-ns="${s.id}">+ Ajouter</button>`:hid?'<span class="small mut">Étape masquée par les règles du programme</span>':''}</div>
@@ -353,11 +359,13 @@ async function drawPhotos(el,ids,onDel){if(!el)return;if(!ids.length){el.innerHT
 
 /* ================= formulaire ================= */
 let PENDING_PHOTOS=[];
+function mergeOcr(o,out){const nv={...(o.ocrVals||{}),...PENDING_OCR.vals};const nq=[...(o.ocrQc||[]).filter(q=>!(q.f in PENDING_OCR.vals)),...PENDING_OCR.qc];
+ o.ocrVals=Object.fromEntries(Object.entries(nv).filter(([k,v])=>(out[k]||'')===v));o.ocrQc=nq.filter(q=>!q.f||(q.f in o.ocrVals));o.review=false;if(PENDING_PHOTOS.length&&!o.src)o.src='saisie+scan'}
 function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.r?RECS.find(x=>x.uid===VIEW.r):null;
  const st=isT?null:p.s.find(s=>s.id===VIEW.stage);const ev=VIEW.e?EVTS.find(x=>x.uid===VIEW.e):null;
  const parent=VIEW.parent?RECS.find(x=>x.uid===VIEW.parent):null;const lk=VIEW.linkId?links().find(l=>l.id===VIEW.linkId):null;
  const dkey='draft:'+[VIEW.p,VIEW.kind,VIEW.stage||'',VIEW.r||'',VIEW.e||'',VIEW.parent||''].join(':');
- PENDING_PHOTOS=[];
+ PENDING_PHOTOS=[];PENDING_OCR={vals:{},qc:[]};
  let vals={};if(isT&&r)vals={...r.attrs};if(!isT&&ev)vals={...ev.values};
  if(isT&&!r&&parent&&lk)for(const [pa,ca] of lk.map){if(parent.attrs[pa]&&!vals[ca])vals[ca]=parent.attrs[pa]}
  let fields,sections;const info=pinfo(p.id);
@@ -388,7 +396,7 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
  let RU=null;const ASSIGNED=new Set();
  const apply=()=>{if(!a.isConnected||!$('#dt'))return;let vv=collect();RU=runRules(ctxNow(vv));
   for(let pass=0;pass<2;pass++){let changed=false;for(const [fid,val] of Object.entries(RU.assign)){const f=ATT[fid]||DE[fid];if(!f||!fields.includes(f))continue;if((vv[fid]||'')!==val){setField(f,pre,val);changed=true}ASSIGNED.add(fid)}if(!changed)break;vv=collect();RU=runRules(ctxNow(vv))}
-  const byF={};for(const m of RU.err)(byF[m.f]=byF[m.f]||{e:[],w:[]}).e.push(m.m);for(const m of RU.warn)(byF[m.f]=byF[m.f]||{e:[],w:[]}).w.push(m.m);
+  const byF={};const src=isT?r:ev;if(src)for(const q of src.ocrQc||[]){if(q.f&&(readField(ATT[q.f]||DE[q.f]||{id:q.f},pre)||'')===(src.ocrVals?.[q.f]||''))(byF[q.f]=byF[q.f]||{e:[],w:[]})[q.lvl==='err'?'e':'w'].push('Scan : '+q.t+(q.m?' ('+q.m+')':''))}for(const q of PENDING_OCR.qc){if(q.f&&(readField(ATT[q.f]||DE[q.f],pre)||'')===(PENDING_OCR.vals[q.f]||''))(byF[q.f]=byF[q.f]||{e:[],w:[]})[q.lvl==='err'?'e':'w'].push('Scan : '+q.t+(q.m?' ('+q.m+')':''))}for(const m of RU.err)(byF[m.f]=byF[m.f]||{e:[],w:[]}).e.push(m.m);for(const m of RU.warn)(byF[m.f]=byF[m.f]||{e:[],w:[]}).w.push(m.m);
   a.querySelectorAll('.fld').forEach(el=>{const fid=el.dataset.fid;const f=ATT[fid]||DE[fid];const hid=RU.hide.has(fid);el.hidden=hid;
    el.querySelector('.req')?.toggleAttribute('hidden',!(f.req||RU.mand.has(fid)));const m=byF[fid];
    el.querySelector('.rmsg').innerHTML=m?m.e.map(x=>`<div class="err">${esc(x)}</div>`).join('')+m.w.map(x=>`<div class="wrn">${esc(x)}</div>`).join(''):'';
@@ -406,7 +414,7 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
   $('#drUse').onclick=()=>{for(const f of fields)setField(f,pre,dr.vals[f.id]||'');if(dr.ou)$('#ouSel').value=dr.ou;if(dr.dt)$('#dt').value=dr.dt;$('#draftZ').innerHTML='';DIRTY=true;apply()};$('#drDel').onclick=()=>{del('kv',dkey);$('#draftZ').innerHTML=''}}).catch(()=>{});
  $('#back').onclick=()=>VIEW.r?go({v:'rec',r:VIEW.r}):parent?go({v:'rec',r:parent.uid}):go({v:'list',p:p.id});
  const exist=(isT?r?.photos:ev?.photos)||[];drawPhotos($('#ph'),exist);
- $('#scan').onchange=e=>{const fl=e.target.files[0];e.target.value='';if(fl){DIRTY=true;scanSheet(fl,fields.filter(f=>!RU||!RU.hide.has(f.id)),pre,()=>apply())}};
+ $('#scan').onchange=e=>{const fl=e.target.files[0];e.target.value='';if(fl){DIRTY=true;scanSheet(fl,fields.filter(f=>!RU||!RU.hide.has(f.id)),pre,()=>apply(),p.id+':'+(isT?'':st.id))}};
  if($('#delE'))$('#delE').onclick=async()=>{if(!await confirmBox('Supprimer cet événement et ses photos de cet appareil ?','Supprimer'))return;for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);await refresh();go({v:'rec',r:r.uid},{force:true})};
  $('#frm').onsubmit=async e=>{e.preventDefault();apply();a.querySelectorAll('.verr').forEach(x=>x.remove());let bad=null;const out={};const futOk=new Set(info.fut||[]);
   const mark=(f,msg)=>{const host=a.querySelector(`.fld[data-fid="${f.id}"]`);if(host){host.querySelector('.rmsg').insertAdjacentHTML('afterbegin',`<div class="err verr">${esc(msg)}</div>`);host.closest('.sec')?.classList.remove('closed')}bad=bad||host};
@@ -424,46 +432,158 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
   const hiddenNow=[...RU.hide].filter(fid=>vals[fid]);
   const photoIds=[];for(const ph of PENDING_PHOTOS){const id=uid();await put('photos',id,{...ph,id,at:nowIso()});photoIds.push(id)}
   const t=nowIso();
-  try{if(isT){const rec=r?{...r}:{uid:uid(),enrollment:uid(),program:p.id,createdAt:t,agent:S.agent,parent:parent?.uid||'',linkId:lk?.id||'',photos:[]};Object.assign(rec,{attrs:out,ou,enrolledAt:dt,updatedAt:t,photos:[...(rec.photos||[]),...photoIds]});await put('records',rec.uid,rec);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Dossier enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:rec.uid},{force:true})}
-  else{const evt=ev?{...ev}:{uid:uid(),tei:r.uid,program:p.id,stage:st.id,createdAt:t,agent:S.agent,photos:[]};Object.assign(evt,{values:out,ou,date:dt,updatedAt:t,photos:[...(evt.photos||[]),...photoIds]});await put('events',evt.uid,evt);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Événement enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:r.uid},{force:true})}}
+  try{if(isT){const rec=r?{...r}:{uid:uid(),enrollment:uid(),program:p.id,createdAt:t,agent:S.agent,parent:parent?.uid||'',linkId:lk?.id||'',photos:[]};Object.assign(rec,{attrs:out,ou,enrolledAt:dt,updatedAt:t,photos:[...(rec.photos||[]),...photoIds]});mergeOcr(rec,out);rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Dossier enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:rec.uid},{force:true})}
+  else{const evt=ev?{...ev}:{uid:uid(),tei:r.uid,program:p.id,stage:st.id,createdAt:t,agent:S.agent,photos:[]};Object.assign(evt,{values:out,ou,date:dt,updatedAt:t,photos:[...(evt.photos||[]),...photoIds]});mergeOcr(evt,out);evt.qc=qcRun('evt',evt,r);await put('events',evt.uid,evt);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Événement enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:r.uid},{force:true})}}
   catch(er){$('#msg').textContent='Échec de l’enregistrement : '+(er.message||er)+'. Exportez vos données et libérez de l’espace.'}}}
 
 /* ================= scan + OCR ================= */
 async function shrink(file){const img=await createImageBitmap(file);const k=Math.min(1,1800/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/jpeg',.72))}
 let OCRW=null;
 async function ocrWorker(onp){if(OCRW)return OCRW;if(!window.Tesseract)throw new Error('moteur OCR non chargé');
- const kv=await new Promise((res,rej)=>{const r=indexedDB.open('keyval-store');r.onupgradeneeded=()=>r.result.createObjectStore('keyval');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(new Error('stockage indisponible pour l’OCR'))});
+ const openKv=v=>new Promise((res,rej)=>{const r=v?indexedDB.open('keyval-store',v):indexedDB.open('keyval-store');r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('keyval'))r.result.createObjectStore('keyval')};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(new Error('stockage indisponible pour l’OCR'))});
+ let kv=await openKv();if(!kv.objectStoreNames.contains('keyval')){const v=kv.version+1;kv.close();kv=await openKv(v)}
  const has=await new Promise(res=>{try{const q=kv.transaction('keyval').objectStore('keyval').get('./fra.traineddata');q.onsuccess=()=>res(!!q.result);q.onerror=()=>res(false)}catch(e){res(false)}});
  if(!has){onp&&onp({status:'loading language traineddata',progress:.1});const b64=await fetch('lib/lang/fra-traineddata-gz.b64.txt').then(r=>{if(!r.ok)throw new Error('données de langue absentes');return r.text()});const bin=atob(b64.trim());const data=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)data[k]=bin.charCodeAt(k);
   await new Promise((res,rej)=>{const t=kv.transaction('keyval','readwrite');t.objectStore('keyval').put(data,'./fra.traineddata');t.oncomplete=res;t.onerror=()=>rej(t.error)})}
  kv.close();
  OCRW=await Tesseract.createWorker('fra',1,{workerPath:new URL('lib/worker.min.js',location.href).href,corePath:new URL('lib/core',location.href).href,langPath:new URL('lib/lang',location.href).href,workerBlobURL:false,logger:m=>onp&&onp(m)});return OCRW}
-async function scanSheet(file,fields,pre,after){const z=$('#ocrZ');z.innerHTML=`<div style="margin-top:12px"><p class="small" id="ocrS">Préparation de l'image…</p><div class="bar"><i id="ocrB"></i></div></div>`;
- let blob;try{blob=await shrink(file)}catch(e){blob=file}
- const ph={blob,text:''};PENDING_PHOTOS.push(ph);const u=URL.createObjectURL(blob);
- let text='',conf=0;try{const w=await ocrWorker(m=>{const s=$('#ocrS'),b=$('#ocrB');if(!s)return;s.textContent={'loading tesseract core':'Chargement du moteur OCR','loading language traineddata':'Chargement du français','initializing api':'Initialisation','recognizing text':'Lecture de la fiche'}[m.status]||m.status;if(b)b.style.width=Math.round((m.progress||0)*100)+'%'});
-  const res=await w.recognize(blob);text=res.data.text||'';conf=Math.round(res.data.confidence||0)}catch(e){z.innerHTML=`<p class="err">OCR impossible (${esc(e.message||e)}). La photo reste jointe : saisissez les valeurs à la main.</p><img src="${u}" style="max-width:160px;border-radius:8px" alt="Fiche">`;return}
- ph.text=text;const sug=suggest(text,fields);
- z.innerHTML=`<div style="margin-top:12px" class="grid"><div><img src="${u}" alt="Fiche scannée" style="width:100%;border-radius:8px;border:1px solid var(--line)"><p class="small ${conf<60?'wrn':'mut'}">Qualité de lecture : ${conf} %${conf<60?' (faible : écriture manuscrite, flou ou mauvais éclairage)':''}</p><details><summary class="small">Texte lu (${text.length} caractères)</summary><pre class="ocr">${esc(text)}</pre></details></div>
- <div>${sug.length?`<p style="margin-top:0"><b>${sug.length} valeur(s) proposée(s)</b> <span class="small mut">à vérifier avant d'appliquer</span></p><div class="sug">${sug.map((s,i)=>`<input type="checkbox" id="sg${i}" ${s.sc>=.8?'checked':''} style="width:20px;height:20px;margin-top:10px"><label for="sg${i}"><span class="small mut">${esc(cleanLabel(s.f.n))}${s.sc<.8?' · correspondance incertaine':''}</span><input class="i" id="sv${i}" value="${esc(s.disp)}"></label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn p s" id="apply" type="button">Appliquer au formulaire</button></div>`:'<p class="mut">Aucune correspondance fiable. La photo est jointe ; complétez à la main.</p>'}</div></div>`;
- if(sug.length)$('#apply').onclick=()=>{let n=0;sug.forEach((s,i)=>{if(!$('#sg'+i).checked)return;const v=coerce(s.f,$('#sv'+i).value);if(v!==''){setField(s.f,pre,v);n++}});after&&after();toast(n+' champ(s) pré-rempli(s) : vérifiez avant d’enregistrer')}}
 function coerce(f,raw){let v=String(raw||'').trim();if(!v)return '';
  if(f.os){const ps=optPairs(f.os);const parts=f.vt==='MULTI_TEXT'?v.split(/[,;]/):[v];const codes=[];for(const pt of parts){const np=norm(pt);if(!np)continue;const m=ps.find(([c,n])=>norm(n)===np||norm(c)===np)||ps.find(([c,n])=>np.length>=3&&(norm(n).startsWith(np)||np.startsWith(norm(n))));if(m)codes.push(m[0])}return f.vt==='MULTI_TEXT'?codes.join(','):(codes[0]||'')}
  if(f.vt==='BOOLEAN'||f.vt==='TRUE_ONLY'){const n=norm(v);if(/^(oui|o|yes|x|vrai|1)$/.test(n))return 'true';if(f.vt==='BOOLEAN'&&/^(non|n|no|0|faux)$/.test(n))return 'false';return ''}
+ if(f.vt==='DATETIME'){const d=coerce({vt:'DATE'},v);if(!d)return '';const t=v.match(/(\d{1,2})\s*[h:]\s*(\d{2})/i);const hm=t&&+t[1]<24&&+t[2]<60?t[1].padStart(2,'0')+':'+t[2]:'00:00';return d+'T'+hm+':00'}
  if(['DATE','AGE'].includes(f.vt)){const m=v.match(/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})/);if(m){const dd=+m[1],mo=+m[2];if(dd<1||dd>31||mo<1||mo>12)return '';let y=m[3].length===2?(+m[3]>50?'19':'20')+m[3]:m[3];return `${y}-${String(mo).padStart(2,'0')}-${String(dd).padStart(2,'0')}`}const m2=v.match(/(\d{4})-(\d{2})-(\d{2})/);return m2?m2[0]:''}
  if(f.vt==='TIME'){const m=v.match(/(\d{1,2})\s*[h:]\s*(\d{2})/i);return m&&+m[1]<24&&+m[2]<60?m[1].padStart(2,'0')+':'+m[2]:''}
  if(/INTEGER/.test(f.vt)){const m=v.replace(/[oO]/g,'0').replace(/[lI|]/g,'1').match(/-?\d+/);return m?m[0]:''}
  if(f.vt==='NUMBER'){const m=v.replace(',','.').match(/-?\d+(\.\d+)?/);return m?m[0]:''}
- if(f.vt==='PHONE_NUMBER'){const m=v.replace(/[oO]/g,'0').match(/\+?[\d ]{8,}/);return m?m[0].replace(/\s+/g,''):''}
- if(['COORDINATE','ORGANISATION_UNIT','DATETIME'].includes(f.vt))return '';return v}
-function suggest(text,fields){const lines=text.split(/\n+/).map(l=>l.trim()).filter(Boolean);const out=[];const used=new Set();
- for(const f of fields){if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))continue;const key=norm(cleanLabel(f.n));if(key.length<3)continue;const kw=key.split(' ').filter(w=>w.length>2);if(!kw.length)continue;
-  let best=null;lines.forEach((l,i)=>{if(used.has(i))return;const head=norm(l.includes(':')?l.slice(0,l.indexOf(':')):l);let hit=0;for(const w of kw)if(head.includes(w))hit++;const sc=hit/kw.length;if(sc>=0.6&&(!best||sc>best.sc))best={i,sc,l}});
-  if(!best)continue;let after=best.l.includes(':')?best.l.slice(best.l.indexOf(':')+1):'';
-  if(!after.trim()){const words=cleanLabel(f.n).split(/\s+/);const last=words[words.length-1];const idx=best.l.toLowerCase().lastIndexOf(last.toLowerCase());after=idx>=0?best.l.slice(idx+last.length):''}
-  after=after.replace(/^[\s:._\-]+/,'').replace(/[._]{3,}/g,' ').trim();if(!after&&lines[best.i+1]&&!lines[best.i+1].includes(':'))after=lines[best.i+1];
-  const v=coerce(f,after);if(v===''||v==null)continue;used.add(best.i);out.push({f,val:v,sc:best.sc,disp:f.os?showVal(f,v):v})}
+ if(f.vt==='PHONE_NUMBER'){const c=v.replace(/[oO]/g,'0').replace(/[\s().\-]/g,'');return /^\+?\d{8,15}$/.test(c)?c:''}
+ if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))return '';return v}
+
+/* ---- lecture OCR d'une image : texte, confiance globale et par ligne ---- */
+async function ocrImage(blob,onp){const w=await ocrWorker(onp);const res=await w.recognize(blob);const d=res.data||{};
+ const lines=(d.lines&&d.lines.length?d.lines:String(d.text||'').split(/\n/).map(t=>({text:t,confidence:d.confidence||0,words:[]}))).map(l=>({text:String(l.text||'').replace(/\s+$/,''),conf:Math.round(l.confidence||0),words:(l.words||[]).map(w=>({t:w.text,c:Math.round(w.confidence||0)}))})).filter(l=>l.text.trim());
+ return {text:d.text||'',conf:Math.round(d.confidence||0),lines}}
+
+/* ---- reconnaissance du modèle de fiche ---- */
+const STOP=new Set('date nom noms prenom post numero village sexe age ans mois jours oui non autre autres precisez preciser telephone adresse zone sante aire province ville territoire commune quartier avenue lieu type nombre cas fiche heure le la les de des du et ou en au aux un une est il elle si par pour sur dans avec sans qui que quel quelle quels'.split(' '));
+const kwOf=label=>norm(cleanLabel(label)).split(' ').filter(w=>w.length>=4&&!STOP.has(w));
+let TPLS=null;
+function templates(){if(TPLS)return TPLS;TPLS=[];
+ for(const p of CFG.p){const pk=kwOf(p.n.replace(/^MVE\s*-\s*/i,''));
+  TPLS.push({key:p.id+':',pid:p.id,sid:'',label:p.short+' · Inscription',title:pk,fields:p.a.map(a=>ATT[a[0]])});
+  for(const s of p.s)TPLS.push({key:p.id+':'+s.id,pid:p.id,sid:s.id,label:p.short+' · '+s.n,title:[...pk,...kwOf(s.n)],fields:s.d.map(d=>DE[d[0]])})}
+ return TPLS}
+function scoreTemplate(t,nl){const fs=t.fields.map(f=>({f,k:kwOf(f.n)})).filter(x=>x.k.length);const seen=new Set();let m=0;
+ for(const {f,k} of fs){const key=k.join(' ');if(seen.has(key))continue;seen.add(key);if(nl.some(l=>k.filter(w=>l.includes(w)).length>=Math.ceil(k.length*.7)))m++}
+ const top=nl.slice(0,6).join(' ');const th=t.title.length?t.title.filter(w=>top.includes(w)).length/t.title.length:0;
+ const base=Math.min(1,m/Math.max(3,Math.min(seen.size,10)));return {score:Math.min(1,base*.8+(th>=.6?.25:0)),matched:m,total:seen.size,title:th>=.6}}
+function detectTemplate(lines){const nl=lines.map(l=>norm(l.text));return templates().map(t=>({...t,...scoreTemplate(t,nl)})).sort((a,b)=>b.score-a.score||b.matched-a.matched)}
+const RECOG=.35;
+const recognized=d=>d&&d.score>=RECOG&&(d.matched>=2||d.title&&d.matched>=1);
+
+/* ---- extraction des valeurs et contrôle qualité OCR ---- */
+const NAME_RX=/\b(nom|prenom|postnom|post nom|noms)\b/;
+function ocrIssues(f,raw,val,line){const out=[];const L=cleanLabel(f.n);raw=String(raw||'').trim();
+ if(raw&&val===''){if(f.os)out.push({f:f.id,lvl:'err',t:'Valeur hors liste',m:`« ${raw} » ne correspond à aucune option`});
+  else if(['DATE','AGE','DATETIME'].includes(f.vt))out.push({f:f.id,lvl:'err',t:'Date illisible',m:`« ${raw} » n'est pas une date valide`});
+  else if(isNum(f.vt))out.push({f:f.id,lvl:'err',t:'Nombre illisible',m:`« ${raw} »`});
+  else if(f.vt==='PHONE_NUMBER')out.push({f:f.id,lvl:'err',t:'Téléphone illisible',m:`« ${raw} »`});
+  else if(f.vt==='TIME')out.push({f:f.id,lvl:'err',t:'Heure illisible',m:`« ${raw} »`})}
+ if(val&&['TEXT','LONG_TEXT'].includes(f.vt)&&!f.os){const v=String(val);
+  if(NAME_RX.test(norm(f.n))&&/[^A-Za-zÀ-ÖØ-öø-ÿ' .\-]/.test(v))out.push({f:f.id,lvl:'err',t:'Caractères illisibles',m:`« ${v} » contient des chiffres ou symboles inattendus dans un nom`});
+  else if(/[|~{}\[\]<>@#$%^*_=\\¢§¤]/.test(v)||(v.replace(/[\p{L}\p{N}\s]/gu,'').length/Math.max(1,v.length))>.3)out.push({f:f.id,lvl:'err',t:'Caractères illisibles',m:`« ${v} »`})}
+ if(val&&['DATE','AGE'].includes(f.vt)){if(val>today())out.push({f:f.id,lvl:'err',t:'Date incohérente',m:`${val} est dans le futur`});else if(val<'1900-01-01')out.push({f:f.id,lvl:'err',t:'Date incohérente',m:`${val} est trop ancienne`})}
+ if(line&&(raw||val)){if(line.conf<60)out.push({f:f.id,lvl:'warn',t:'Lecture incertaine',m:`confiance OCR ${line.conf} %`});
+  const low=(line.words||[]).filter(w=>w.c<45&&w.t&&w.t.length>1&&raw.includes(w.t)).map(w=>w.t);if(low.length&&line.conf>=60)out.push({f:f.id,lvl:'warn',t:'Mots peu lisibles',m:low.slice(0,4).map(x=>'« '+x+' »').join(', ')})}
  return out}
+function extract(lines,fields){const out=[];const used=new Set();const N=lines.map(l=>norm(l.text));
+ for(const f of fields){if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))continue;const key=norm(cleanLabel(f.n));if(key.length<3)continue;const kw=key.split(' ').filter(w=>w.length>2);if(!kw.length)continue;
+  let best=null;lines.forEach((l,i)=>{if(used.has(i))return;const t=l.text;const head=norm(t.includes(':')?t.slice(0,t.indexOf(':')):t);let hit=0;for(const w of kw)if(head.includes(w))hit++;const sc=hit/kw.length;if(sc>=0.6&&(!best||sc>best.sc))best={i,sc,l}});
+  if(!best)continue;const t=best.l.text;let after=t.includes(':')?t.slice(t.indexOf(':')+1):'';
+  if(!after.trim()){const words=cleanLabel(f.n).split(/\s+/);const last=words[words.length-1];const idx=t.toLowerCase().lastIndexOf(last.toLowerCase());after=idx>=0?t.slice(idx+last.length):''}
+  after=after.replace(/^[\s:._\-]+/,'').replace(/[._]{3,}/g,' ').trim();let line=best.l;if(!after&&lines[best.i+1]&&!lines[best.i+1].text.includes(':')){after=lines[best.i+1].text.trim();line=lines[best.i+1]}
+  if(!after)continue;const v=coerce(f,after);used.add(best.i);out.push({f,val:v,raw:after,sc:best.sc,conf:line.conf,disp:v?(f.os?showVal(f,v):v):after,issues:ocrIssues(f,after,v,line)})}
+ return out}
+
+/* ---- contrôle qualité d'un dossier ou d'un événement ---- */
+const QLV={OK:'OK',WARN:'À vérifier',ERR:'Erreur'};
+function qcRun(kind,obj,rec){const iss=[];const p=PROG[obj.program];if(!p)return iss;
+ const fields=kind==='tei'?p.a.map(a=>ATT[a[0]]):(p.s.find(s=>s.id===obj.stage)?.d||[]).map(d=>DE[d[0]]);
+ const vals=kind==='tei'?obj.attrs:obj.values;
+ const ctx=kind==='tei'?{pid:p.id,stage:'',attrs:obj.attrs,values:null,enrollDate:obj.enrolledAt,enrollId:obj.enrollment,others:EVTS.filter(e=>e.tei===obj.uid)}
+  :{pid:p.id,stage:obj.stage,attrs:rec?.attrs||{},values:obj.values,evId:obj.uid,evDate:obj.date,enrollDate:rec?.enrolledAt||'',enrollId:rec?.enrollment||'',others:EVTS.filter(e=>e.tei===obj.tei&&e.uid!==obj.uid)};
+ const RU=runRules(ctx);const futOk=new Set(pinfo(p.id).fut||[]);
+ for(const f of fields){if(RU.hide.has(f.id))continue;const v=vals[f.id]||'';
+  if(!v&&(f.req||RU.mand.has(f.id)))iss.push({f:f.id,lvl:'err',t:'Champ obligatoire vide',m:''});
+  const er=v?validate(f,v,{futOk}):'';if(er)iss.push({f:f.id,lvl:'err',t:'Format invalide',m:er+' (« '+v+' »)'})}
+ for(const m of RU.err)iss.push({f:m.f||'',lvl:'err',t:'Règle DHIS2',m:m.m});
+ for(const m of RU.warn)iss.push({f:m.f||'',lvl:'warn',t:'Avertissement DHIS2',m:m.m});
+ if(kind==='tei'){if(!obj.ou)iss.push({f:'',lvl:'err',t:'Unité manquante',m:''});else{const a=progOus(p.id);if(a&&!a.has(obj.ou))iss.push({f:'',lvl:'warn',t:'Unité non assignée',m:ouName(obj.ou)+' n\u2019est pas assignée à ce programme dans DHIS2'})}
+  if(obj.enrolledAt>today())iss.push({f:'',lvl:'err',t:'Date incohérente',m:'Date d\u2019inscription dans le futur'});
+  for(const f of fields.filter(f=>f.uniq&&vals[f.id])){const d=RECS.find(x=>x.uid!==obj.uid&&x.program===p.id&&x.attrs[f.id]===vals[f.id]);if(d)iss.push({f:f.id,lvl:'err',t:'Doublon',m:'valeur déjà utilisée par '+recTitle(d)})}}
+ else{if(rec&&obj.date<rec.enrolledAt)iss.push({f:'',lvl:'err',t:'Date incohérente',m:`Événement du ${obj.date} antérieur à l\u2019inscription du ${rec.enrolledAt}`});if(obj.date>today())iss.push({f:'',lvl:'warn',t:'Date incohérente',m:'Date de l\u2019événement dans le futur'})}
+ for(const q of obj.ocrQc||[]){if(!q.f||(obj.ocrVals&&(vals[q.f]||'')===(obj.ocrVals[q.f]||'')))iss.push({...q,src:'ocr'})}
+ if(obj.review)iss.push({f:'',lvl:'warn',t:'Fiche scannée',m:'Saisie issue d\u2019un scan, à relire'});
+ const seen=new Set();return iss.filter(q=>{const k=q.f+'|'+q.t+'|'+q.m;if(seen.has(k))return false;seen.add(k);return true})}
+const qcLevel=iss=>iss.some(q=>q.lvl==='err')?QLV.ERR:iss.length?QLV.WARN:QLV.OK;
+const fLabel=id=>{const f=ATT[id]||DE[id];return f?cleanLabel(f.n):''};
+const qcText=q=>(q.f?fLabel(q.f)+' : ':'')+q.t+(q.m?' ('+q.m+')':'');
+function qcBadge(iss){const l=qcLevel(iss);return l===QLV.OK?'':`<span class="qb ${l===QLV.ERR?'e':'w'}">${iss.length} anomalie${iss.length>1?'s':''}</span>`}
+
+/* ---- scan d'une fiche dans le formulaire ouvert ---- */
+let PENDING_OCR={vals:{},qc:[]};
+async function scanSheet(file,fields,pre,after,tplKey){const z=$('#ocrZ');z.innerHTML=`<div style="margin-top:12px"><p class="small" id="ocrS">Préparation de l'image…</p><div class="bar"><i id="ocrB"></i></div></div>`;
+ let blob;try{blob=await shrink(file)}catch(e){blob=file}const u=URL.createObjectURL(blob);
+ const prog=m=>{const s=$('#ocrS'),b=$('#ocrB');if(!s)return;s.textContent={'loading tesseract core':'Chargement du moteur OCR','loading language traineddata':'Chargement du français','initializing api':'Initialisation','recognizing text':'Lecture de la fiche'}[m.status]||m.status;if(b)b.style.width=Math.round((m.progress||0)*100)+'%'};
+ let R;try{R=await ocrImage(blob,prog)}catch(e){z.innerHTML=`<p class="err">OCR impossible (${esc(e.message||e)}). Vous pouvez joindre la photo et saisir à la main.</p>`;PENDING_PHOTOS.push({blob,text:''});return}
+ const det=detectTemplate(R.lines);const mine=det.find(d=>d.key===tplKey);const best=det[0];
+ if(!recognized(mine)||(best.key!==tplKey&&best.score>mine.score+.25)){
+  const choice=await dialog(`<h3>La fiche ne correspond pas au modèle attendu</h3><p>Modèle du formulaire : <b>${esc(mine?.label||'')}</b> (concordance ${Math.round((mine?.score||0)*100)} %, ${mine?.matched||0} champ(s) retrouvé(s)).</p>${recognized(best)&&best.key!==tplKey?`<p>Elle ressemble plutôt à : <b>${esc(best.label)}</b> (${Math.round(best.score*100)} %).</p>`:'<p>Aucun modèle connu n\u2019a été reconnu : fiche d\u2019un autre type, photo floue ou mal cadrée.</p>'}<img src="${u}" alt="Fiche" style="max-width:100%;max-height:240px;border-radius:8px">`,[['Annuler le scan','no'],['Continuer quand même','yes','p']]);
+  if(choice!=='yes'){z.innerHTML='<p class="small mut">Scan annulé : la photo n\u2019a pas été jointe.</p>';return}}
+ PENDING_PHOTOS.push({blob,text:R.text,conf:R.conf,tpl:mine?.label||''});
+ const sug=extract(R.lines,fields);
+ z.innerHTML=`<div style="margin-top:12px" class="grid"><div><img src="${u}" alt="Fiche scannée" style="width:100%;border-radius:8px;border:1px solid var(--line)"><p class="small ${R.conf<60?'wrn':'mut'}">Modèle : ${esc(mine?.label||'')} · concordance ${Math.round((mine?.score||0)*100)} % · qualité de lecture ${R.conf} %</p><details><summary class="small">Texte lu</summary><pre class="ocr">${esc(R.text)}</pre></details></div>
+ <div>${sug.length?`<p style="margin-top:0"><b>${sug.length} valeur(s) proposée(s)</b> <span class="small mut">à vérifier avant d'appliquer</span></p><div class="sug">${sug.map((s,i)=>`<input type="checkbox" id="sg${i}" ${s.val&&!s.issues.some(q=>q.lvl==='err')?'checked':''} style="width:20px;height:20px;margin-top:10px"><label for="sg${i}"><span class="small mut">${esc(cleanLabel(s.f.n))}</span><input class="i" id="sv${i}" value="${esc(s.disp)}">${s.issues.map(q=>`<div class="${q.lvl==='err'?'err':'wrn'}">${esc(q.t+(q.m?' : '+q.m:''))}</div>`).join('')}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn p s" id="apply" type="button">Appliquer au formulaire</button></div>`:'<p class="mut">Aucune valeur extraite. La photo est jointe ; complétez à la main.</p>'}</div></div>`;
+ if(sug.length)$('#apply').onclick=()=>{let n=0;sug.forEach((s,i)=>{if(!$('#sg'+i).checked)return;const typed=$('#sv'+i).value;const v=coerce(s.f,typed);if(v!==''){setField(s.f,pre,v);n++;if(typed===s.disp){PENDING_OCR.vals[s.f.id]=v;PENDING_OCR.qc=PENDING_OCR.qc.filter(q=>q.f!==s.f.id).concat(s.issues)}}});after&&after();toast(n+' champ(s) pré-rempli(s) : vérifiez avant d\u2019enregistrer')}}
+
+/* ---- traitement en masse ---- */
+let BATCH=[];
+function vBatch(a){const tp=templates();
+ a.innerHTML=`<h2 style="font-size:26px;margin-bottom:6px">Traitement en masse des fiches scannées</h2><p class="mut small" style="margin-top:0">Chaque photo est lue, comparée aux modèles de fiches, puis transformée en dossier marqué « à vérifier ». Les fiches non reconnues sont écartées. Le contrôle qualité liste toutes les anomalies de chaque fiche.</p>
+ <div class="card"><div class="grid"><label class="f"><span class="l">Modèle de fiche</span><select class="i" id="bT"><option value="auto">Détection automatique</option>${tp.map(t=>`<option value="${t.key}">${esc(t.label)}</option>`).join('')}</select></label>
+ <label class="f"><span class="l">Unité d'organisation <span class="req">*</span></span>${ouSelect('bOu',S.ou)}</label>
+ <label class="f"><span class="l">Date d'inscription / d'événement</span><input class="i" type="date" id="bDt" value="${today()}" max="${today()}"></label></div>
+ <label class="btn p" style="cursor:pointer">Choisir les photos des fiches<input type="file" accept="image/*" multiple id="bF" hidden></label> <span class="small mut" id="bN"></span></div>
+ <div id="bProg"></div><div class="list" id="bL"></div><div id="bEnd"></div>`;
+ $('#bF').onchange=async e=>{const files=[...e.target.files];e.target.value='';if(!files.length)return;const ou=$('#bOu').value,dt=$('#bDt').value,mode=$('#bT').value;
+  if(!ou){toast('Choisissez d\u2019abord l\u2019unité d\u2019organisation');return}
+  BATCH=[];DIRTY=true;$('#bF').disabled=true;$('#bProg').innerHTML=`<div class="card"><p class="small" id="bS">Préparation…</p><div class="bar"><i id="bB"></i></div></div>`;$('#bEnd').innerHTML='';
+  for(let i=0;i<files.length;i++){const file=files[i];$('#bS').textContent=`Fiche ${i+1} sur ${files.length} : ${file.name}`;$('#bB').style.width=Math.round(i/files.length*100)+'%';
+   const row={name:file.name,status:'',det:null,rec:null,ev:null,iss:[]};BATCH.push(row);
+   try{const blob=await shrink(file).catch(()=>file);const R=await ocrImage(blob);const det=detectTemplate(R.lines);let t=mode==='auto'?det[0]:det.find(d=>d.key===mode);if(mode==='auto'&&t&&!t.sid){const stg=det.find(d=>d.pid===t.pid&&d.sid&&d.matched>=2);if(stg)t={...stg,score:Math.max(stg.score,t.score)}}row.det=t;row.conf=R.conf;row.url=URL.createObjectURL(blob);row.R=R;row.blob=blob;row.ou=ou;row.dt=dt;
+    if(!recognized(t)){row.status='rejet';row.why=mode==='auto'?'aucun modèle reconnu':'ne correspond pas au modèle choisi'+(recognized(det[0])&&det[0].key!==mode?' (ressemble à '+det[0].label+')':'');drawBatch();continue}
+    await commitScan(row,t)}catch(er){row.status='erreur';row.why=er.message||String(er)}
+   drawBatch()}
+  $('#bB').style.width='100%';$('#bS').textContent='Traitement terminé.';$('#bF').disabled=false;DIRTY=false;await refresh();
+  const ok=BATCH.filter(r=>r.status==='ok');const rej=BATCH.filter(r=>r.status!=='ok');const err=ok.filter(r=>qcLevel(r.iss)===QLV.ERR).length;
+  $('#bEnd').innerHTML=`<div class="card"><p><b>${ok.length}</b> fiche(s) enregistrée(s), dont <b>${err}</b> avec erreurs à corriger ; <b>${rej.length}</b> écartée(s).</p><div class="row"><button class="btn p" id="bX">Exporter ce lot en Excel (contrôle qualité)</button></div></div>`;
+  $('#bX').onclick=async()=>{const rc=ok.map(r=>r.rec);const ev=ok.map(r=>r.ev).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)}};
+ drawBatch()}
+async function commitScan(row,t){const R=row.R,blob=row.blob,ou=row.ou,dt=row.dt;row.det=t;
+const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
+    const ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])]);
+    const attrs={},values={},ocrVals={},aQc=[],eQc=[];for(const s of ex){if(!s.val&&!s.issues.length)continue;const isA=!!ATT[s.f.id]&&p.a.some(a=>a[0]===s.f.id);if(s.val){(isA?attrs:values)[s.f.id]=s.val;ocrVals[s.f.id]=s.val}(isA?aQc:eQc).push(...s.issues)}
+    const phId=uid();await put('photos',phId,{id:phId,blob,text:R.text,conf:R.conf,tpl:t.label,at:nowIso()});const now=nowIso();
+    const rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
+    rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);row.rec=rec;
+    if(st){const ev={uid:uid(),tei:rec.uid,program:p.id,stage:st.id,createdAt:now,updatedAt:now,agent:S.agent,ou,date:dt,values,photos:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>values[k])),ocrQc:eQc};ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev);EVTS.push(ev);row.ev=ev}
+row.iss=[...rec.qc,...(row.ev?.qc||[])];row.status='ok'}
+function drawBatch(){const l=$('#bL');if(!l)return;l.innerHTML=BATCH.map((r,i)=>{const lv=r.status==='ok'?qcLevel(r.iss):'';return `<div class="it" style="cursor:default;align-items:flex-start">${r.url?`<img src="${r.url}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none">`:''}<span style="flex:1"><b>${esc(r.name)}</b><br><span class="m">${r.status==='ok'?esc(r.det.label)+' · concordance '+Math.round(r.det.score*100)+' % · lecture '+r.conf+' %':r.status==='rejet'?'<span class="err">Écartée : '+esc(r.why)+'</span>':r.status==='erreur'?'<span class="err">Erreur : '+esc(r.why)+'</span>':'en cours…'}</span>
+ ${r.status==='ok'&&r.iss.length?`<details><summary class="small">${r.iss.length} anomalie(s)</summary><ul class="small" style="margin:4px 0;padding-left:18px">${r.iss.map(q=>`<li class="${q.lvl==='err'?'err':'wrn'}" style="margin:0">${esc(qcText(q))}</li>`).join('')}</ul></details>`:''}</span>
+ ${r.status==='ok'?`<span class="qb ${lv===QLV.ERR?'e':lv===QLV.WARN?'w':'o'}">${lv}</span> <button class="btn s" data-open="${r.rec.uid}">Ouvrir</button>`:r.status==='rejet'?`<button class="btn s" data-force="${i}">Choisir le modèle</button>`:''}</div>`}).join('');
+ l.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>go({v:'rec',r:b.dataset.open}));
+ l.querySelectorAll('[data-force]').forEach(b=>b.onclick=async()=>{const r=BATCH[+b.dataset.force];const tp=templates();const det=detectTemplate(r.R.lines);
+  const k=await dialog(`<p>Rattacher <b>${esc(r.name)}</b> à quel modèle ? Les valeurs seront extraites puis contrôlées.</p><select class="i" id="fT">${det.slice(0,12).map(t=>`<option value="${t.key}">${esc(t.label)} (${Math.round(t.score*100)} %)</option>`).join('')}</select>`,[['Annuler',''],['Valider','ok','p']]);
+  if(k!=='ok')return;const key=$('#fT')?.value||det[0].key;const t=det.find(x=>x.key===key);try{await commitScan(r,t);await refresh()}catch(er){r.status='erreur';r.why=er.message}drawBatch()})}
 
 /* ================= export / import ================= */
 function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-01';
@@ -481,8 +601,10 @@ function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.
   const pids=new Set(rc.map(r=>r.parent).filter(Boolean));for(const id of pids){if(!rc.some(r=>r.uid===id)){const pr=RECS.find(r=>r.uid===id);if(pr&&ps.has(pr.program))rc.push(pr)}}return {rc,ev,d1,d2}};
  const prev=()=>{const s=sel();$('#prev').textContent=`${s.rc.length} dossier(s) et ${s.ev.length} événement(s) dans la période (les dossiers parents liés sont inclus).`};prev();a.querySelectorAll('input,select').forEach(x=>x.addEventListener('change',prev));
  const done=async()=>{S.lastExport=nowIso();await saveSettings();exportNag()};
- $('#xl').onclick=async()=>{const s=sel();if(!s.rc.length){toast('Rien à exporter sur cette période');return}if(!window.XLSX){toast('Module Excel non chargé');return}const wb=buildWorkbook(s.rc,s.ev,$('#vmode').value);const data=XLSX.write(wb,{bookType:'xlsx',type:'array'});if(await saveFile(`saisie_tracker_${s.d1||'debut'}_${s.d2||'fin'}.xlsx`,new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})))done()};
+ $('#xl').onclick=async()=>{const s=sel();if(!s.rc.length){toast('Rien à exporter sur cette période');return}$('#xl').disabled=true;try{if(await exportExcel(s.rc,s.ev,$('#vmode').value,`saisie_tracker_${s.d1||'debut'}_${s.d2||'fin'}.xlsx`))done()}catch(er){toast('Export impossible : '+er.message)}$('#xl').disabled=false};
  $('#js').onclick=async()=>{const s=sel();if(!s.rc.length){toast('Rien à exporter');return}const pl=dhis2Payload(s.rc,s.ev);const warn=s.rc.filter(r=>LOGIC&&progOus(r.program)&&!progOus(r.program).has(r.ou)).length;
+  const nErr=s.rc.filter(r=>qcLevel(qcRun('tei',r))===QLV.ERR).length+s.ev.filter(e=>qcLevel(qcRun('evt',e,RECS.find(x=>x.uid===e.tei)))===QLV.ERR).length;
+  if(nErr&&!await confirmBox(`${nErr} dossier(s) ou événement(s) ont des erreurs de qualité non corrigées : DHIS2 risque de les refuser ou d’enregistrer des données fausses. Exporter quand même ?`,'Exporter'))return;
   if(warn&&!await confirmBox(`${warn} dossier(s) sont rattachés à une unité non assignée au programme dans DHIS2 : l’import les refusera. Exporter quand même ?`,'Exporter'))return;
   if(await saveFile(`dhis2_tracker_${s.d1}_${s.d2}.json`,new Blob([JSON.stringify(pl,null,1)],{type:'application/json'})))done()};
  $('#imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f){$('#impR').textContent='Lecture…';try{$('#impR').textContent=await importXlsx(f)}catch(er){$('#impR').textContent='Import impossible : '+er.message}}};
@@ -491,40 +613,84 @@ function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.
   for(const r of j.records){if(!r.uid||!r.program||!PROG[r.program])continue;const o=RECS.find(x=>x.uid===r.uid);if(!o||o.updatedAt<r.updatedAt){await put('records',r.uid,{...r,photos:o?.photos||[]});n++}}
   for(const ev of j.events||[]){if(!ev.uid||!ev.tei)continue;const o=EVTS.find(x=>x.uid===ev.uid);if(!o||o.updatedAt<ev.updatedAt){await put('events',ev.uid,{...ev,photos:o?.photos||[]});n++}}await refresh();toast(n+' élément(s) restauré(s)');render()}catch(er){toast('Fichier de sauvegarde illisible')}}}
 function sheetName(s,used){s=s.replace(/[\\\/?*\[\]:]/g,'-').slice(0,31);let n=s,i=2;while(used.has(n))n=s.slice(0,28)+'~'+i++;used.add(n);return n}
-function cellVal(f,v,mode){if(v==null||v==='')return '';if(/INTEGER|NUMBER|PERCENTAGE/.test(f.vt)&&!f.os&&!isNaN(+v))return +v;if(mode==='label')return showVal(f,v);return v}
-const HID=['_uid','_enrollment','_parent_uid','_lien','_ou_uid','_cree_iso','_modifie_iso'];
-function buildWorkbook(rc,ev,mode){const wb=XLSX.utils.book_new();const used=new Set();const dict=[['Feuille','Colonne','UID DHIS2','Type','Liste d’options','Programme / étape']];
+function cellVal(f,v,mode){if(v==null||v==='')return '';if(isNum(f.vt)&&!f.os&&!isNaN(+v))return +v;if(mode==='label')return showVal(f,v);return v}
+const colL=i=>{let n=i+1,s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s};
+const QC_COLS=['Qualité des données','Nb anomalies','Anomalies détectées'];
+const TECH=['_uid','_enrollment','_parent_uid','_lien','_ou_uid','_tei_uid','_cree_iso','_modifie_iso'];
+const FILL=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c},bgColor:{argb:c}});
+const C_ERR='FFFDE2E1',C_WARN='FFFFF1D2',C_CELL='FFF3A39E',C_OK='FFE3F4E8',C_HEAD='FF1240E0';
+function addSheet(wb,name,meta,fieldCols,rows,summary,dict,ctxLabel){
+ /* meta : en-têtes fixes ; fieldCols : [{h,fid}] ; rows : [{meta:[],vals:[],iss:[],who}] */
+ const ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:1,xSplit:0}]});
+ const hdr=[...meta,...QC_COLS,...fieldCols.map(c=>c.h)];const qc0=meta.length;const fc0=qc0+QC_COLS.length;
+ const letterOf={};fieldCols.forEach((c,i)=>{if(c.fid&&!(c.fid in letterOf))letterOf[c.fid]=colL(fc0+i)});
+ ws.addRow(hdr);const usedCols=new Set();
+ rows.forEach((r,ri)=>{const lv=qcLevel(r.iss);const txt=r.iss.map(q=>{const L=q.f&&letterOf[q.f];if(L)usedCols.add(L);return (L?'Col '+L+' · ':'Fiche · ')+qcText(q)}).join('\n');
+  ws.addRow([...r.meta,lv,r.iss.length,txt,...r.vals]);
+  r.iss.forEach(q=>summary.push([name,ri+2,r.who,q.f?fLabel(q.f):'(fiche)',q.f&&letterOf[q.f]?letterOf[q.f]+(ri+2):'',q.lvl==='err'?'Erreur':'À vérifier',q.t,q.m||'']))});
+ const n=rows.length+1;const last=colL(hdr.length-1);const qL=colL(qc0),aL=colL(qc0+2);
+ ws.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD);c.alignment={vertical:'middle',wrapText:true}});ws.getRow(1).height=34;
+ hdr.forEach((h,i)=>{const col=ws.getColumn(i+1);col.width=i===qc0+2?60:Math.min(36,Math.max(11,String(h).length+2));if(TECH.includes(h))col.hidden=true});
+ ws.getColumn(qc0+3).alignment={wrapText:true,vertical:'top'};
+ for(let r=2;r<=n;r++)ws.getCell(qL+r).dataValidation={type:'list',allowBlank:true,formulae:['"OK,À vérifier,Erreur"'],showErrorMessage:true,errorTitle:'Valeur non prévue',error:'Choisir OK, À vérifier ou Erreur'};
+ ws.autoFilter={from:'A1',to:last+'1'};
+ if(n>1){let pr=1;
+  for(const L of usedCols)ws.addConditionalFormatting({ref:`${L}2:${L}${n}`,rules:[{type:'expression',priority:pr++,formulae:[`ISNUMBER(SEARCH("Col ${L} ·",$${aL}2))`],style:{fill:FILL(C_CELL),font:{bold:true,color:{argb:'FF7A0B05'}}}}]});
+  ws.addConditionalFormatting({ref:`A2:${last}${n}`,rules:[
+   {type:'expression',priority:pr++,formulae:[`$${qL}2="Erreur"`],style:{fill:FILL(C_ERR)}},
+   {type:'expression',priority:pr++,formulae:[`$${qL}2="À vérifier"`],style:{fill:FILL(C_WARN)}}]});
+  ws.addConditionalFormatting({ref:`${qL}2:${qL}${n}`,rules:[{type:'expression',priority:pr++,formulae:[`$${qL}2="OK"`],style:{fill:FILL(C_OK),font:{bold:true,color:{argb:'FF0F7A3D'}}}},{type:'expression',priority:pr++,formulae:[`$${qL}2="Erreur"`],style:{font:{bold:true,color:{argb:'FF9B1C14'}}}}]})}
+ fieldCols.forEach((c,i)=>{if(c.fid){const f=ATT[c.fid]||DE[c.fid];dict.push([name,c.h,colL(fc0+i),c.fid,f?.vt||'',f?.os?(CFG.on?.[f.os]||f.os):'',ctxLabel])}});
+ return ws}
+async function exportExcel(rc,ev,mode,fname){if(!window.ExcelJS){toast('Module Excel non chargé');return false}
+ const wb=new ExcelJS.Workbook();wb.creator='Saisie Tracker hors ligne';wb.created=new Date();const used=new Set();const summary=[];const dict=[];
+ const info=wb.addWorksheet(sheetName('Infos',used));
  for(const pid of [...new Set(rc.map(r=>r.program))]){const p=PROG[pid];const rs=rc.filter(r=>r.program===pid);
-  const hdr=['_uid','_enrollment','_parent_uid','_lien','Unité d’organisation','_ou_uid','Date d’inscription','Saisi le','Modifié le','_cree_iso','_modifie_iso','Agent','Fiches scannées',...p.a.map(a=>cleanLabel(a[1]))];
-  const rows=rs.map(r=>[r.uid,r.enrollment,r.parent||'',r.linkId?(links().find(l=>l.id===r.linkId)?.label||''):'',ouName(r.ou),r.ou,r.enrolledAt,new Date(r.createdAt).toLocaleString('fr-FR'),new Date(r.updatedAt).toLocaleString('fr-FR'),r.createdAt,r.updatedAt,r.agent||'',(r.photos||[]).length,...p.a.map(a=>cellVal(ATT[a[0]],r.attrs[a[0]],mode))]);
-  const nm=sheetName(p.short+' - Inscriptions',used);const ws=XLSX.utils.aoa_to_sheet([hdr,...rows]);ws['!cols']=hdr.map(h=>({wch:Math.min(40,Math.max(10,h.length+2)),hidden:HID.includes(h)&&h!=='_uid'}));ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,nm);
-  p.a.forEach(a=>dict.push([nm,cleanLabel(a[1]),a[0],a[2],a[3]?(CFG.on?.[a[3]]||a[3]):'',p.n]));
+  const meta=['_uid','_enrollment','_parent_uid','_lien','Unité d’organisation','_ou_uid','Date d’inscription','Saisi le','Modifié le','_cree_iso','_modifie_iso','Agent','Origine','Fiches scannées'];
+  const rows=rs.map(r=>{const iss=qcRun('tei',r);return {who:recTitle(r),iss,meta:[r.uid,r.enrollment,r.parent||'',r.linkId?(links().find(l=>l.id===r.linkId)?.label||''):'',ouName(r.ou),r.ou,r.enrolledAt,new Date(r.createdAt).toLocaleString('fr-FR'),new Date(r.updatedAt).toLocaleString('fr-FR'),r.createdAt,r.updatedAt,r.agent||'',r.src==='scan'?'Scan OCR':'Saisie',(r.photos||[]).length],vals:p.a.map(a=>cellVal(ATT[a[0]],r.attrs[a[0]],mode))}});
+  addSheet(wb,sheetName(p.short+' - Inscriptions',used),meta,p.a.map(a=>({h:cleanLabel(a[1]),fid:a[0]})),rows,summary,dict,p.n);
   for(const s of p.s){const es=ev.filter(e=>e.stage===s.id);if(!es.length)continue;
-   const h2=['_uid','_tei_uid','Dossier','Unité d’organisation','_ou_uid','Date de l’événement','Saisi le','_cree_iso','_modifie_iso','Agent',...s.d.map(d=>cleanLabel(d[1]))];
-   const rr=es.map(e=>{const r=RECS.find(x=>x.uid===e.tei);return [e.uid,e.tei,r?recTitle(r):'',ouName(e.ou),e.ou,e.date,new Date(e.createdAt).toLocaleString('fr-FR'),e.createdAt,e.updatedAt,e.agent||'',...s.d.map(d=>cellVal(DE[d[0]],e.values[d[0]],mode))]});
-   const n2=sheetName(p.short.slice(0,12)+' - '+s.n,used);const w2=XLSX.utils.aoa_to_sheet([h2,...rr]);w2['!cols']=h2.map(h=>({wch:Math.min(40,Math.max(10,h.length+2)),hidden:['_ou_uid','_cree_iso','_modifie_iso'].includes(h)}));w2['!autofilter']={ref:w2['!ref']};XLSX.utils.book_append_sheet(wb,w2,n2);
-   s.d.forEach(d=>dict.push([n2,cleanLabel(d[1]),d[0],d[2],d[3]?(CFG.on?.[d[3]]||d[3]):'',p.n+' / '+s.n+' ['+s.id+']']))}}
- const lk=rc.filter(r=>r.parent).map(r=>{const pa=RECS.find(x=>x.uid===r.parent);const l=links().find(x=>x.id===r.linkId);return [l?.label||'',pa?PROG[pa.program].short:'',r.parent,pa?recTitle(pa):'',PROG[r.program].short,r.uid,recTitle(r)]});
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Lien','Programme parent','UID parent','Parent','Programme enfant','UID enfant','Enfant'],...lk]),sheetName('Liens',used));
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(dict),sheetName('Dictionnaire',used));
- const meta=[['Export','Saisie Tracker hors ligne'],['Généré le',new Date().toLocaleString('fr-FR')],['Agent',S.agent||''],['Valeurs',mode==='code'?'Codes DHIS2':'Libellés'],['Dossiers',rc.length],['Événements',ev.length],['Colonnes masquées','Les colonnes commençant par _ servent à la réimportation : ne pas les modifier.']];
- XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(meta),sheetName('Infos',used));return wb}
+   const m2=['_uid','_tei_uid','Dossier','Unité d’organisation','_ou_uid','Date de l’événement','Saisi le','_cree_iso','_modifie_iso','Agent','Origine'];
+   const r2=es.map(e=>{const r=RECS.find(x=>x.uid===e.tei);const iss=qcRun('evt',e,r);return {who:r?recTitle(r):'',iss,meta:[e.uid,e.tei,r?recTitle(r):'',ouName(e.ou),e.ou,e.date,new Date(e.createdAt).toLocaleString('fr-FR'),e.createdAt,e.updatedAt,e.agent||'',e.src==='scan'?'Scan OCR':'Saisie'],vals:s.d.map(d=>cellVal(DE[d[0]],e.values[d[0]],mode))}});
+   addSheet(wb,sheetName(({SSLpOM0r1U7:'Naiss',wyLS271t8Id:'Contacts',bPjiA2vJKeW:'VAD',wDFB7FFlYQM:'Cas MVE'}[p.id]||p.short.slice(0,10))+' - '+s.n,used),m2,s.d.map(d=>({h:cleanLabel(d[1]),fid:d[0]})),r2,summary,dict,p.n+' / '+s.n+' ['+s.id+']')}}
+ const sq=wb.addWorksheet(sheetName('Synthèse qualité',used),{views:[{state:'frozen',ySplit:1}]});sq.addRow(['Feuille','Ligne','Dossier','Champ','Cellule','Niveau','Anomalie','Détail']);summary.forEach(r=>sq.addRow(r));
+ sq.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD)});[24,8,28,34,9,11,24,60].forEach((w,i)=>sq.getColumn(i+1).width=w);sq.autoFilter={from:'A1',to:'H1'};
+ if(summary.length)sq.addConditionalFormatting({ref:`A2:H${summary.length+1}`,rules:[{type:'expression',priority:1,formulae:['$F2="Erreur"'],style:{fill:FILL(C_ERR)}},{type:'expression',priority:2,formulae:['$F2="À vérifier"'],style:{fill:FILL(C_WARN)}}]});
+ summary.forEach((r,i)=>{if(r[4]){const c=sq.getCell('E'+(i+2));c.value={text:r[4],hyperlink:`#'${r[0].replace(/'/g,"''")}'!${r[4]}`};c.font={color:{argb:'FF1240E0'},underline:true}}});
+ const lk=wb.addWorksheet(sheetName('Liens',used));lk.addRow(['Lien','Programme parent','UID parent','Parent','Programme enfant','UID enfant','Enfant']);
+ rc.filter(r=>r.parent).forEach(r=>{const pa=RECS.find(x=>x.uid===r.parent);const l=links().find(x=>x.id===r.linkId);lk.addRow([l?.label||'',pa?PROG[pa.program].short:'',r.parent,pa?recTitle(pa):'',PROG[r.program].short,r.uid,recTitle(r)])});
+ const dc=wb.addWorksheet(sheetName('Dictionnaire',used));dc.addRow(['Feuille','Colonne','Lettre','UID DHIS2','Type','Liste d’options','Programme / étape']);dict.forEach(r=>dc.addRow(r));
+ const nE=summary.filter(r=>r[5]==='Erreur').length,nW=summary.length-nE;
+ [['Export','Saisie Tracker hors ligne'],['Généré le',new Date().toLocaleString('fr-FR')],['Agent',S.agent||''],['Valeurs',mode==='code'?'Codes DHIS2':'Libellés'],['Dossiers',rc.length],['Événements',ev.length],['Anomalies',`${nE} erreur(s), ${nW} point(s) à vérifier`],[],['Légende des couleurs',''],['Ligne rose','Fiche avec au moins une erreur à corriger'],['Ligne jaune','Fiche à relire (lecture incertaine, scan, avertissement)'],['Cellule rouge','Champ précis signalé dans « Anomalies détectées »'],['Statut vert','Fiche validée (OK)'],[],['Corriger','Modifiez la valeur, retirez la ligne « Col X · … » correspondante dans « Anomalies détectées » (la couleur disparaît), puis passez le statut à OK. Réimportez le fichier dans l’application.'],['Colonnes masquées','Les colonnes commençant par _ servent à la réimportation : ne pas les modifier.']].forEach(r=>info.addRow(r));
+ info.getColumn(1).width=22;info.getColumn(2).width=90;info.getColumn(2).alignment={wrapText:true};
+ [['A10',C_ERR],['A11',C_WARN],['A12',C_CELL],['A13',C_OK]].forEach(([c,col])=>info.getCell(c).fill=FILL(col));info.getCell('A1').font={bold:true,size:14};
+ const buf=await wb.xlsx.writeBuffer();return saveFile(fname,new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
 async function importXlsx(file){if(!window.XLSX)throw new Error('module Excel non chargé');const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
  const dict=wb.Sheets['Dictionnaire']?XLSX.utils.sheet_to_json(wb.Sheets['Dictionnaire'],{header:1}).slice(1):[];if(!dict.length)throw new Error('feuille Dictionnaire absente : ce fichier ne vient pas de l’application');
- const colMap={};for(const [sh,col,id] of dict){(colMap[sh]=colMap[sh]||{})[col]=id}
+ const hasLetter=String(XLSX.utils.sheet_to_json(wb.Sheets['Dictionnaire'],{header:1})[0][2]||'')==='Lettre';
+ const colMap={},ctxOf={},letterMap={};for(const row of dict){const [sh,col]=row;const id=hasLetter?row[3]:row[2];const ctxL=hasLetter?row[6]:row[5];(colMap[sh]=colMap[sh]||{})[col]=id;ctxOf[sh]=ctxL;if(hasLetter)(letterMap[sh]=letterMap[sh]||{})[id]=row[2]}
  const back=(f,v)=>{v=String(v??'').trim();if(!v)return '';if(f.os){const ps=optPairs(f.os);const parts=f.vt==='MULTI_TEXT'?v.split(/,\s*/):[v];return parts.map(x=>(ps.find(([c])=>c===x)||ps.find(([c,n])=>n===x)||[x])[0]).join(',')}
   if(f.vt==='BOOLEAN')return /^(oui|true)$/i.test(v)?'true':/^(non|false)$/i.test(v)?'false':'';if(f.vt==='TRUE_ONLY')return /^(oui|true)$/i.test(v)?'true':'';return v};
  const iso=(row,k)=>{const s=row[k];if(!s)return '';const d=new Date(s);return isNaN(d)?'':d.toISOString()};
- let nr=0,ne=0,skip=0;
+ const same=(a,b)=>JSON.stringify(Object.entries(a||{}).filter(([,v])=>v).sort())===JSON.stringify(Object.entries(b||{}).filter(([,v])=>v).sort());
+ const keepOcr=(o,row,sh,vals)=>{const txt=String(row['Anomalies détectées']||'');const ok=String(row['Qualité des données']||'').trim()==='OK';if(ok)return {ocrQc:[],review:false};
+  const lm=letterMap[sh]||{};return {ocrQc:(o?.ocrQc||[]).filter(q=>q.f&&lm[q.f]&&txt.includes('Col '+lm[q.f]+' ·')&&(vals[q.f]||'')===(o?.ocrVals?.[q.f]||'')),review:!!o?.review&&/Fiche scannée/.test(txt)}};
+ let nr=0,ne=0,skip=0,conf=0;
  for(const sh of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sh],{defval:'',raw:false});if(!rows.length||!('_uid' in rows[0])||!colMap[sh])continue;
   const ids=Object.values(colMap[sh]);const isT='_enrollment' in rows[0];
   for(const row of rows){if(!/^[A-Za-z][A-Za-z0-9]{10}$/.test(row._uid)){skip++;continue}const vals={};for(const [col,id] of Object.entries(colMap[sh])){const f=ATT[id]||DE[id];if(f&&row[col]!==''&&row[col]!=null){const v=back(f,row[col]);if(v)vals[id]=v}}
-   const upd=iso(row,'_modifie_iso')||nowIso();
-   if(isT){const pnm=dict.find(d=>d[0]===sh)?.[5];const pid=(CFG.p.find(p=>p.n===pnm)||CFG.p.find(p=>p.a.some(a=>a[0]===ids[0])))?.id;if(!pid)continue;const o=RECS.find(x=>x.uid===row._uid);if(o&&o.updatedAt>=upd){skip++;continue}
-    const link=links().find(l=>l.label===row._lien);await put('records',row._uid,{uid:row._uid,enrollment:row._enrollment||uid(),program:pid,ou:row._ou_uid,enrolledAt:row['Date d’inscription'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:upd,agent:row.Agent||'',parent:row._parent_uid||'',linkId:link?.id||'',attrs:vals,photos:o?.photos||[]});nr++}
-   else{const stId=(dict.find(d=>d[0]===sh)?.[5]||'').match(/\[(\w{11})\]/)?.[1];const st=stId&&Object.values(PROG).flatMap(p=>p.s).find(s=>s.id===stId);if(!st)continue;const o=EVTS.find(x=>x.uid===row._uid);if(o&&o.updatedAt>=upd){skip++;continue}
-    await put('events',row._uid,{uid:row._uid,tei:row._tei_uid,program:st.prog,stage:st.id,ou:row._ou_uid,date:row['Date de l’événement'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:upd,agent:row.Agent||'',values:vals,photos:o?.photos||[]});ne++}}}
- await refresh();return `${nr} dossier(s) et ${ne} événement(s) importés ou mis à jour, ${skip} ligne(s) ignorée(s) (déjà à jour ou invalides).`}
+   const fileUpd=iso(row,'_modifie_iso')||'';const status=String(row['Qualité des données']||'').trim();
+   if(isT){const pid=(CFG.p.find(p=>p.n===ctxOf[sh])||CFG.p.find(p=>p.a.some(a=>a[0]===ids[0])))?.id;if(!pid)continue;const o=RECS.find(x=>x.uid===row._uid);
+    const changed=!o||!same(o.attrs,vals)||o.ou!==row._ou_uid||o.enrolledAt!==row['Date d’inscription']||(status==='OK'&&(o.review||(o.ocrQc||[]).length));
+    if(!changed){skip++;continue}if(o&&fileUpd&&o.updatedAt>fileUpd){conf++;continue}
+    const link=links().find(l=>l.label===row._lien);const rec={...(o||{}),uid:row._uid,enrollment:row._enrollment||o?.enrollment||uid(),program:pid,ou:row._ou_uid,enrolledAt:row['Date d’inscription'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:nowIso(),agent:row.Agent||o?.agent||'',parent:row._parent_uid||'',linkId:link?.id||'',attrs:vals,photos:o?.photos||[],...keepOcr(o,row,sh,vals)};
+    rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);const k=RECS.findIndex(x=>x.uid===rec.uid);if(k>=0)RECS[k]=rec;else RECS.push(rec);nr++}
+   else{const stId=String(ctxOf[sh]||'').match(/\[(\w{11})\]/)?.[1];const st=stId&&Object.values(PROG).flatMap(p=>p.s).find(s=>s.id===stId);if(!st)continue;const o=EVTS.find(x=>x.uid===row._uid);
+    const changed=!o||!same(o.values,vals)||o.ou!==row._ou_uid||o.date!==row['Date de l’événement']||(status==='OK'&&(o.review||(o.ocrQc||[]).length));
+    if(!changed){skip++;continue}if(o&&fileUpd&&o.updatedAt>fileUpd){conf++;continue}
+    const evt={...(o||{}),uid:row._uid,tei:row._tei_uid,program:st.prog,stage:st.id,ou:row._ou_uid,date:row['Date de l’événement'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:nowIso(),agent:row.Agent||o?.agent||'',values:vals,photos:o?.photos||[],...keepOcr(o,row,sh,vals)};
+    evt.qc=qcRun('evt',evt,RECS.find(x=>x.uid===evt.tei));await put('events',evt.uid,evt);const k=EVTS.findIndex(x=>x.uid===evt.uid);if(k>=0)EVTS[k]=evt;else EVTS.push(evt);ne++}}}
+ await refresh();return `${nr} dossier(s) et ${ne} événement(s) importés ou corrigés, ${skip} ligne(s) sans changement${conf?`, ${conf} ligne(s) ignorée(s) car modifiées depuis sur cet appareil`:''}.`}
 function dhis2Payload(rc,ev){const dt=s=>/T/.test(s)?s:s+'T00:00:00.000';return {trackedEntities:rc.map(r=>({trackedEntity:r.uid,trackedEntityType:TET[r.program],orgUnit:r.ou,attributes:Object.entries(r.attrs).map(([attribute,value])=>({attribute,value})),
   enrollments:[{enrollment:r.enrollment,program:r.program,orgUnit:r.ou,enrolledAt:dt(r.enrolledAt),occurredAt:dt(r.enrolledAt),status:'ACTIVE',events:ev.filter(e=>e.tei===r.uid).map(e=>({event:e.uid,programStage:e.stage,orgUnit:e.ou,occurredAt:dt(e.date),status:'COMPLETED',completedAt:dt(e.updatedAt.slice(0,10)),dataValues:Object.entries(e.values).map(([dataElement,value])=>({dataElement,value}))}))}]})),
   relationships:rc.filter(r=>r.parent&&rc.some(x=>x.uid===r.parent)).map(r=>{const l=links().find(x=>x.id===r.linkId);return l&&l.rel?{relationshipType:l.rel,from:{trackedEntity:{trackedEntity:r.parent}},to:{trackedEntity:{trackedEntity:r.uid}}}:null}).filter(Boolean)}}
@@ -575,7 +741,7 @@ const net=()=>{const on=navigator.onLine;$('#net').classList.toggle('off',!on);$
  try{buildLogic(await fetch('dhis2-logic.json').then(r=>r.json()))}catch(e){buildLogic(null)}
  await refresh();try{history.replaceState({v:VIEW},'')}catch(e){}render();
  try{if(idb&&navigator.storage?.persist)navigator.storage.persist()}catch(e){}
- try{if('serviceWorker' in navigator&&!/claude/.test(location.hostname)){const reg=await navigator.serviceWorker.register('sw.js');const hadCtl=!!navigator.serviceWorker.controller;
+ try{if('serviceWorker' in navigator&&!/claude/.test(location.hostname)){const reg=await navigator.serviceWorker.register('sw.js');const hadCtl=CTL0;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadCtl){const b=$('#upd');b.hidden=false}});reg.update().catch(()=>{})}}catch(e){}
  $('#upd').onclick=()=>{if(DIRTY){toast('Enregistrez d’abord le formulaire en cours');return}location.reload()};
  try{if(window.claude?.use){const d=await window.claude.use('downloads');if(d)DL=d}}catch(e){}})();
