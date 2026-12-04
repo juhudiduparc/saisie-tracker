@@ -1,9 +1,9 @@
 // Changer V à chaque publication (et APP_V dans index.html, même valeur) pour que les téléphones récupèrent la nouvelle version.
-const V='tracker-offline-v9';
+const V='tracker-offline-v10';
 // Fichiers de l'application : retéléchargés à chaque version (légers).
 const APP=['./','index.html','config.json','ou.json','dhis2-logic.json','manifest.webmanifest','google-config.json','icon.svg','icon-192.png','icon-512.png'];
 // Bibliothèques : ne changent pas d'une version à l'autre, recopiées depuis l'ancien cache si présentes.
-const LIBS=['lib/xlsx.full.min.js','lib/exceljs.min.js','lib/tesseract.min.js','lib/worker.min.js','lib/core/tesseract-core-simd-lstm.wasm.js','lib/core/tesseract-core-lstm.wasm.js','lib/lang/fra-traineddata-gz.b64.txt'];
+const LIBS=['lib/xlsx.full.min.js','lib/exceljs.min.js','lib/tesseract.min.js','lib/worker.min.js','lib/core/tesseract-core-simd-lstm.wasm.js','lib/core/tesseract-core-lstm.wasm.js','lib/lang/fra-traineddata-gz.b64.txt','lib/digits-model.json'];
 async function fromOld(url){for(const k of await caches.keys()){if(k===V)continue;const r=await (await caches.open(k)).match(url);if(r)return r}return null}
 self.addEventListener('install',e=>{e.waitUntil((async()=>{const c=await caches.open(V);
   await c.addAll(APP); // indispensable : échec = on garde l'ancienne version

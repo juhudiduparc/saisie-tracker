@@ -485,9 +485,10 @@ function coerce(f,raw){let v=String(raw||'').trim();if(!v)return '';
  if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))return '';return v}
 
 /* ---- lecture OCR d'une image : texte, confiance globale et par ligne ---- */
-async function ocrImage(blob,onp){const w=await ocrWorker(onp);const res=await w.recognize(blob);const d=res.data||{};
- const lines=(d.lines&&d.lines.length?d.lines:String(d.text||'').split(/\n/).map(t=>({text:t,confidence:d.confidence||0,words:[]}))).map(l=>({text:String(l.text||'').replace(/\s+$/,''),conf:Math.round(l.confidence||0),words:(l.words||[]).map(w=>({t:w.text,c:Math.round(w.confidence||0)}))})).filter(l=>l.text.trim());
- return {text:d.text||'',conf:Math.round(d.confidence||0),lines}}
+async function ocrImage(blob,onp){const w=await ocrWorker(onp);let P=null;try{onp&&onp({status:'préparation de l’image',progress:.05});P=await prepImage(blob)}catch(e){P=null}
+ if(P)await w.setParameters({tessedit_pageseg_mode:'11',tessedit_char_whitelist:''});const res=await w.recognize(P?P.canvas:blob);const d=res.data||{};const bb=b=>b?{x0:b.x0,y0:b.y0,x1:b.x1,y1:b.y1}:null;
+ const lines=(d.lines&&d.lines.length?d.lines:String(d.text||'').split(/\n/).map(t=>({text:t,confidence:d.confidence||0,words:[]}))).map(l=>({text:String(l.text||'').replace(/\s+$/,''),conf:Math.round(l.confidence||0),b:bb(l.bbox),words:(l.words||[]).map(w=>({t:w.text,c:Math.round(w.confidence||0),b:bb(w.bbox)}))})).filter(l=>l.text.trim());
+ return {text:d.text||'',conf:Math.round(d.confidence||0),lines,prep:P,blob}}
 
 /* ---- reconnaissance du modèle de fiche ---- */
 const STOP=new Set('date nom noms prenom post numero village sexe age ans mois jours oui non autre autres precisez preciser telephone adresse zone sante aire province ville territoire commune quartier avenue lieu type nombre cas fiche heure le la les de des du et ou en au aux un une est il elle si par pour sur dans avec sans qui que quel quelle quels'.split(' '));
@@ -530,6 +531,212 @@ function extract(lines,fields){const out=[];const used=new Set();const N=lines.m
   if(!after)continue;const v=coerce(f,after);used.add(best.i);out.push({f,val:v,raw:after,sc:best.sc,conf:line.conf,disp:v?(f.os?showVal(f,v):v):after,issues:ocrIssues(f,after,v,line)})}
  return out}
 
+/* ================= OCR renforcé pour l'écriture manuscrite =================
+ 1. préparation : éclairage égalisé, redressement, binarisation adaptative, lignes pointillées effacées ;
+ 2. lecture de la page pour repérer les étiquettes imprimées (position de chaque mot) ;
+ 3. relecture de la zone écrite à côté de chaque étiquette, avec les seuls caractères attendus ;
+ 4. cases cochées ou mots entourés pour les listes et Oui/Non ;
+ 5. corrections : confusions lettres/chiffres, rapprochement avec les listes connues. */
+const OCR_W=2000;
+const lev=(a,b)=>{if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[n]};
+const sim=(a,b)=>{a=norm(a);b=norm(b);if(!a||!b)return 0;return 1-lev(a,b)/Math.max(a.length,b.length)};
+async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=OCR_W/bm.width;const w=OCR_W,h=Math.round(bm.height*sc);
+ const c0=document.createElement('canvas');c0.width=w;c0.height=h;const x0=c0.getContext('2d',{willReadFrequently:true});x0.drawImage(bm,0,0,w,h);try{bm.close()}catch(e){}
+ const d=x0.getImageData(0,0,w,h).data;const g=new Float32Array(w*h);for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=Math.min(.299*d[j]+.587*d[j+1]+.114*d[j+2],d[j]*.9+40);
+ /* fond du papier : maximum par blocs de 24 px, lissé, puis division (efface ombres et dégradés) */
+ const B=24,bw=Math.ceil(w/B),bh=Math.ceil(h/B);let bg=new Float32Array(bw*bh);
+ for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const v=[];for(let y=by*B;y<Math.min(h,by*B+B);y+=3)for(let x=bx*B;x<Math.min(w,bx*B+B);x+=3)v.push(g[y*w+x]);v.sort((a,b)=>b-a);bg[by*bw+bx]=v[Math.floor(v.length*.1)]||255}
+ for(let k=0;k<2;k++){const t=new Float32Array(bg.length);for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){let s=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<bh&&xx>=0&&xx<bw){s+=bg[yy*bw+xx];n++}}t[y*bw+x]=s/n}bg=t}
+ const nrm=new Uint8ClampedArray(w*h);for(let y=0;y<h;y++){const fy=Math.min(bh-1.001,Math.max(0,y/B-.5)),y1=Math.floor(fy),ty=fy-y1;for(let x=0;x<w;x++){const fx=Math.min(bw-1.001,Math.max(0,x/B-.5)),x1=Math.floor(fx),tx=fx-x1;
+  const b=(bg[y1*bw+x1]*(1-tx)+bg[y1*bw+x1+1]*tx)*(1-ty)+(bg[(y1+1)*bw+x1]*(1-tx)+bg[(y1+1)*bw+x1+1]*tx)*ty;nrm[y*w+x]=Math.min(255,g[y*w+x]*245/Math.max(40,b))}}
+ /* redressement : angle qui rend les lignes de texte les plus nettes (profil horizontal) */
+ const sw=Math.floor(w/4),sh=Math.floor(h/4),pts=[];for(let y=0;y<sh;y++)for(let x=0;x<sw;x++)if(nrm[(y*4)*w+x*4]<150)pts.push(x,y);
+ let best=0,bestS=-1;for(let a=-6;a<=6.01;a+=.5){const r=a*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r),hist=new Float32Array(sh*2+sw);const off=sw;for(let i=0;i<pts.length;i+=2){const k=Math.round(pts[i+1]*cs-pts[i]*sn)+off;if(k>=0&&k<hist.length)hist[k]++}let s=0;for(const v of hist)s+=v*v;if(s>bestS){bestS=s;best=a}}
+ const c1=document.createElement('canvas');c1.width=w;c1.height=h;const x1c=c1.getContext('2d',{willReadFrequently:true});const im=x1c.createImageData(w,h);for(let i=0,j=0;i<nrm.length;i++,j+=4){im.data[j]=im.data[j+1]=im.data[j+2]=nrm[i];im.data[j+3]=255}x1c.putImageData(im,0,0);
+ let gray=nrm;if(Math.abs(best)>=.5){const c2=document.createElement('canvas');c2.width=w;c2.height=h;const x2=c2.getContext('2d',{willReadFrequently:true});x2.fillStyle='#fff';x2.fillRect(0,0,w,h);x2.translate(w/2,h/2);x2.rotate(-best*Math.PI/180);x2.drawImage(c1,-w/2,-h/2);
+  const dd=x2.getImageData(0,0,w,h).data;gray=new Uint8ClampedArray(w*h);for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=dd[j]}
+ /* binarisation de Sauvola (fenêtre 41 px) */
+ const W1=w+1,S1=new Float64Array(W1*(h+1)),S2=new Float64Array(W1*(h+1));for(let y=1;y<=h;y++){let r1=0,r2=0;for(let x=1;x<=w;x++){const v=gray[(y-1)*w+x-1];r1+=v;r2+=v*v;S1[y*W1+x]=S1[(y-1)*W1+x]+r1;S2[y*W1+x]=S2[(y-1)*W1+x]+r2}}
+ const bin=new Uint8Array(w*h),R=20;for(let y=0;y<h;y++){const ya=Math.max(0,y-R),yb=Math.min(h,y+R+1);for(let x=0;x<w;x++){const xa=Math.max(0,x-R),xb=Math.min(w,x+R+1),n=(yb-ya)*(xb-xa);
+  const s=S1[yb*W1+xb]-S1[ya*W1+xb]-S1[yb*W1+xa]+S1[ya*W1+xa],q=S2[yb*W1+xb]-S2[ya*W1+xb]-S2[yb*W1+xa]+S2[ya*W1+xa];const m=s/n,sd=Math.sqrt(Math.max(0,q/n-m*m));bin[y*w+x]=gray[y*w+x]<Math.min(m*(1+.3*(sd/128-1)),215)?1:0}}
+ /* lignes d'écriture (traits et pointillés longs et fins) effacées */
+ const clean=new Uint8ClampedArray(gray);const kill=(i)=>{clean[i]=255};const loose=new Uint8Array(w*h);for(let i=0;i<loose.length;i++)loose[i]=gray[i]<205?1:0;
+ /* lignes horizontales : traits continus ou pointillés de plus de 180 px, épais de moins de 7 px */
+ for(let y=4;y<h-4;y++){let x=0;while(x<w){if(!loose[y*w+x]){x++;continue}let e=x,gap=0,on=0;while(e<w&&gap<=16){if(loose[y*w+e]){gap=0;on++}else gap++;e++}e-=gap;
+   if(e-x>=180&&on/(e-x)>.3){const L=e-x,dn=on/L;let up=0,dw=0;for(let k=x;k<e;k++){up+=loose[(y-6)*w+k];dw+=loose[(y+6)*w+k]}
+    if(up/L<dn*.35&&dw/L<dn*.35)for(let k=x;k<e;k++){const i=y*w+k;if(loose[i]&&!(loose[i-5*w]&&loose[i+5*w]))kill(i)}}x=e+1}}
+ for(let x=3;x<w-3;x++){let y=0;while(y<h){if(!bin[y*w+x]){y++;continue}let e=y;while(e<h&&bin[e*w+x])e++;if(e-y>=220)for(let k=y;k<e;k++){const i=k*w+x;if(!(bin[i-3]&&bin[i+3]))kill(i)}y=e+1}}
+ /* bords de la photo (bandes sombres très longues) */
+ for(let x=0;x<w;x++){let y=0;while(y<h){if(!loose[y*w+x]){y++;continue}let e=y;while(e<h&&(loose[e*w+x]||(e+1<h&&loose[(e+1)*w+x])))e++;if(e-y>=Math.max(300,h*.15))for(let k=y;k<e;k++)kill(k*w+x);y=e+1}}
+ for(let y=0;y<h;y++){let x=0;while(x<w){if(!loose[y*w+x]){x++;continue}let e=x;while(e<w&&(loose[y*w+e]||(e+1<w&&loose[y*w+e+1])))e++;if(e-x>=w*.3)for(let k=x;k<e;k++)kill(y*w+k);x=e+1}}
+ const binC=new Uint8Array(w*h);for(let i=0;i<binC.length;i++)binC[i]=bin[i]&&clean[i]<255?1:0;
+ /* petits points isolés (poussière, restes de pointillés) retirés du masque */
+ for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){const i=y*w+x;if(!binC[i])continue;let n=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)n+=binC[i+dy*w+dx];if(n<=3){binC[i]=0;clean[i]=255}}
+ const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const cx=canvas.getContext('2d');const id=cx.createImageData(w,h);for(let i=0,j=0;i<clean.length;i++,j+=4){id.data[j]=id.data[j+1]=id.data[j+2]=clean[i];id.data[j+3]=255}cx.putImageData(id,0,0);
+ return {w,h,gray:clean,bin:binC,canvas,angle:best}}
+const inkCount=(P,x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(P.w,Math.round(x1));y1=Math.min(P.h,Math.round(y1));let n=0;for(let y=y0;y<y1;y++){const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x]}return n};
+const inkRatio=(P,x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(P.w,Math.round(x1));y1=Math.min(P.h,Math.round(y1));if(x1<=x0||y1<=y0)return 0;let n=0;for(let y=y0;y<y1;y++){const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x]}return n/((x1-x0)*(y1-y0))};
+const WL={num:'0123456789',date:'0123456789/-.',phone:'0123456789+',time:'0123456789:hH',dec:'0123456789.,',name:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÉÈÊËÎÏÔÖÙÛÜàâäçéèêëîïôöùûü\'- '};
+const kindOf=f=>(!f.os&&f.vt==='TEXT'&&PLACE_RX.test(norm(f.n)))?'name':/INTEGER/.test(f.vt)?'num':['DATE','AGE','DATETIME'].includes(f.vt)?'date':f.vt==='PHONE_NUMBER'?'phone':f.vt==='TIME'?'time':f.vt==='NUMBER'?'dec':(!f.os&&['TEXT'].includes(f.vt)&&NAME_RX.test(norm(f.n)))?'name':'';
+/* ---- lecture des chiffres manuscrits : petit réseau entraîné sur MNIST et des écritures variées ---- */
+let DIGM=null;
+async function digitModel(){if(DIGM)return DIGM;const j=await fetch('lib/digits-model.json').then(r=>{if(!r.ok)throw new Error('modèle de chiffres absent');return r.json()});const L={};
+ for(const [k,v] of Object.entries(j.layers)){const b=atob(v.data),q=new Int8Array(b.length);for(let i=0;i<b.length;i++)q[i]=(b.charCodeAt(i)<<24)>>24;const f=new Float32Array(q.length);for(let i=0;i<q.length;i++)f[i]=q[i]*v.scale;L[k]={shape:v.shape,w:f}}
+ DIGM={classes:j.classes,L};return DIGM}
+function digitForward(M,x){/* x : Float32Array 28×28 (1 = encre) → probabilités */const L=M.L;
+ const conv=(inp,H,W,C,k,b,O)=>{const out=new Float32Array(H*W*O);for(let y=0;y<H;y++)for(let x=0;x<W;x++)for(let o=0;o<O;o++){let s=b[o];for(let dy=0;dy<3;dy++){const yy=y+dy-1;if(yy<0||yy>=H)continue;for(let dx=0;dx<3;dx++){const xx=x+dx-1;if(xx<0||xx>=W)continue;const ib=(yy*W+xx)*C,kb=((dy*3+dx)*C)*O+o;for(let c=0;c<C;c++)s+=inp[ib+c]*k[kb+c*O]}}out[(y*W+x)*O+o]=s>0?s:0}return out};
+ const pool=(inp,H,W,C)=>{const h=H>>1,w=W>>1,out=new Float32Array(h*w*C);for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let c=0;c<C;c++){let m=-1e9;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const v=inp[((2*y+dy)*W+2*x+dx)*C+c];if(v>m)m=v}out[(y*w+x)*C+c]=m}return out};
+ let a=pool(conv(x,28,28,1,L.c1.w,L.b1.w,16),28,28,16);a=pool(conv(a,14,14,16,L.c2.w,L.b2.w,32),14,14,32);
+ const dense=(inp,W,B,n,m,relu)=>{const out=new Float32Array(m);for(let j=0;j<m;j++){let s=B[j];for(let i=0;i<n;i++)s+=inp[i]*W[i*m+j];out[j]=relu&&s<0?0:s}return out};
+ const hdn=dense(a,L.d1.w,L.e1.w,1568,64,true),lg=dense(hdn,L.d2.w,L.e2.w,64,12,false);const mx=Math.max(...lg);let z=0;const p=lg.map(v=>{const e=Math.exp(v-mx);z+=e;return e});return p.map(v=>v/z)}
+function normDigit(ink,w,h){/* même algorithme que normalize() de l'entraînement */let x0=w,x1=-1,y0=h,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(ink[y*w+x]>.05){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+ const out=new Float32Array(784);if(x1<0)return out;const cw=x1-x0+1,ch=y1-y0+1,s=20/Math.max(cw,ch),nw=Math.max(1,Math.round(cw*s)),nh=Math.max(1,Math.round(ch*s));
+ /* rééchantillonnage par moyenne de surface (réduction) ou bilinéaire (agrandissement) */const a=new Float32Array(nw*nh);
+ for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){if(s<1){const sx0=x/s,sx1=(x+1)/s,sy0=y/s,sy1=(y+1)/s;let t=0,n=0;for(let yy=Math.floor(sy0);yy<Math.ceil(sy1);yy++)for(let xx=Math.floor(sx0);xx<Math.ceil(sx1);xx++){if(yy>=ch||xx>=cw)continue;const wy=Math.min(yy+1,sy1)-Math.max(yy,sy0),wx=Math.min(xx+1,sx1)-Math.max(xx,sx0);t+=ink[(y0+yy)*w+x0+xx]*wy*wx;n+=wy*wx}a[y*nw+x]=n?t/n:0}
+  else{const fy=Math.min(ch-1,Math.max(0,(y+.5)/s-.5)),fx=Math.min(cw-1,Math.max(0,(x+.5)/s-.5)),iy=Math.floor(fy),ix=Math.floor(fx),ty=fy-iy,tx=fx-ix,g=(yy,xx)=>ink[(y0+Math.min(ch-1,yy))*w+x0+Math.min(cw-1,xx)];a[y*nw+x]=(g(iy,ix)*(1-tx)+g(iy,ix+1)*tx)*(1-ty)+(g(iy+1,ix)*(1-tx)+g(iy+1,ix+1)*tx)*ty}}
+ let tot=1e-6,cy=0,cx=0;for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){const v=a[y*nw+x];tot+=v;cy+=v*y;cx+=v*x}cy/=tot;cx/=tot;const oy=Math.round(14-cy),ox=Math.round(14-cx);
+ for(let y=0;y<nh;y++){const yy=y+oy;if(yy<0||yy>=28)continue;for(let x=0;x<nw;x++){const xx=x+ox;if(xx>=0&&xx<28)out[yy*28+xx]=a[y*nw+x]}}return out}
+async function digitRead(P,box){let M;try{M=await digitModel()}catch(e){return null}
+ const x0=Math.max(0,box.x0|0),x1=Math.min(P.w,box.x1|0),y0=Math.max(0,box.y0|0),y1=Math.min(P.h,box.y1|0),W=x1-x0,H=y1-y0;if(W<8||H<8)return null;
+ /* composantes connexes de l'encre */const lab=new Int32Array(W*H);const comps=[];
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!P.bin[(y0+y)*P.w+x0+x])continue;const id=comps.length+1;const st=[y*W+x];lab[y*W+x]=id;let n=0,ax=W,bx=0,ay=H,by=0;
+  while(st.length){const i=st.pop(),yy=(i/W)|0,xx=i%W;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=H||nx>=W)continue;const j=ny*W+nx;if(!lab[j]&&P.bin[(y0+ny)*P.w+x0+nx]){lab[j]=id;st.push(j)}}}
+  comps.push({id,n,ax,bx,ay,by})}
+ const bh=Math.max(...comps.map(c=>c.by-c.ay+1),1);let cs=comps.filter(c=>c.n>=Math.max(6,bh*bh*.01)&&(c.by-c.ay+1>=bh*.18||c.bx-c.ax+1>=bh*.3)).sort((a,b)=>a.ax-b.ax);
+ /* morceaux d'un même caractère (chevauchement horizontal) regroupés */const ch=[];for(const c of cs){const last=ch[ch.length-1];if(last&&Math.min(last.bx,c.bx)-Math.max(last.ax,c.ax)>.5*Math.min(last.bx-last.ax,c.bx-c.ax)){last.ids.push(c.id);last.ax=Math.min(last.ax,c.ax);last.bx=Math.max(last.bx,c.bx);last.ay=Math.min(last.ay,c.ay);last.by=Math.max(last.by,c.by)}else ch.push({ids:[c.id],ax:c.ax,bx:c.bx,ay:c.ay,by:c.by})}
+ if(!ch.length||ch.length>16)return null;const hMed=[...ch].map(c=>c.by-c.ay+1).sort((a,b)=>a-b)[ch.length>>1];
+ /* chiffres collés : découpe aux colonnes les moins encrées */const parts=[];for(const c of ch){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1;const k=cw>1.35*Math.max(chh,hMed*.8)?Math.min(4,Math.round(cw/(.68*Math.max(chh,hMed*.8)))):1;
+  if(k<=1){parts.push(c);continue}const col=[];for(let x=c.ax;x<=c.bx;x++){let n=0;for(let y=c.ay;y<=c.by;y++)if(c.ids.includes(lab[y*W+x]))n++;col.push(n)}let prev=c.ax;
+  for(let i=1;i<k;i++){const t=Math.round(cw*i/k),r=Math.round(cw*.18);let bi=t,bv=1e9;for(let j=Math.max(1,t-r);j<=Math.min(cw-2,t+r);j++)if(col[j]<bv){bv=col[j];bi=j}parts.push({...c,ax:prev,bx:c.ax+bi-1});prev=c.ax+bi}parts.push({...c,ax:prev,bx:c.bx})}
+ let out='',confs=[],lastBx=null;for(const c of parts){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1;
+  if(lastBx!=null&&c.ax-lastBx>hMed*.55)out+=' ';lastBx=c.bx;
+  if(chh<hMed*.35&&cw<hMed*.35){out+='.';confs.push(.9);continue}
+  const ink=new Float32Array(cw*chh);for(let y=0;y<chh;y++)for(let x=0;x<cw;x++){const gy=c.ay+y,gx=c.ax+x;if(c.ids.includes(lab[gy*W+gx]))ink[y*cw+x]=Math.min(1,(255-P.gray[(y0+gy)*P.w+x0+gx])/200)}
+  const p=digitForward(M,normDigit(ink,cw,chh));let bi=0;for(let i=1;i<p.length;i++)if(p[i]>p[bi])bi=i;
+  if(chh<hMed*.45&&cw>chh*1.4){out+='-';confs.push(.9);continue}out+=M.classes[bi];confs.push(p[bi])}
+ if(!confs.length)return null;return {text:out.trim(),conf:Math.round(100*confs.reduce((a,b)=>a+b,0)/confs.length),min:Math.min(...confs)}}
+
+function tightBox(P,box){let {x0,y0,x1,y1}=box;x0=Math.max(0,x0|0);y0=Math.max(0,y0|0);x1=Math.min(P.w,x1|0);y1=Math.min(P.h,y1|0);if(x1-x0<20||y1-y0<12)return null;
+ /* resserrer sur l'encre */
+ const rows=[];for(let y=y0;y<y1;y++){let n=0;const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x];rows.push(n)}const thr=Math.max(2,Math.max(...rows)*.04);
+ const c0=box.cy!=null?Math.max(0,Math.min(rows.length-1,Math.round(box.cy-y0))):rows.indexOf(Math.max(...rows));let a=c0,z=c0;while(a>0&&(rows[a-1]>=thr||rows[a-2]>=thr||rows[a-3]>=thr))a--;while(z<rows.length-1&&(rows[z+1]>=thr||rows[z+2]>=thr||rows[z+3]>=thr))z++;
+ if(rows[c0]<thr){let bi=-1,bv=0;rows.forEach((v,i)=>{if(v>bv){bv=v;bi=i}});a=z=bi;while(a>0&&rows[a-1]>=thr)a--;while(z<rows.length-1&&rows[z+1]>=thr)z++}
+ y1=y0+z+1;y0=y0+a;const bandH=Math.max(12,y1-y0);
+ /* groupe d'écriture le plus proche de l'étiquette : on s'arrête au premier grand vide */
+ const cols=[];for(let x=x0;x<x1;x++){let n=0;for(let y=y0;y<y1;y++)n+=P.bin[y*P.w+x];cols.push(n)}let fx=cols.findIndex(v=>v>0);if(fx<0)return null;let lx=fx,gap=0;for(let i=fx;i<cols.length;i++){if(cols[i]>0){lx=i;gap=0}else if(++gap>Math.max(60,bandH*2.2))break}x1=x0+lx+1;x0=x0+fx;
+ let ix0=x1,ix1=x0,iy0=y1,iy1=y0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(P.bin[y*P.w+x]){if(x<ix0)ix0=x;if(x>ix1)ix1=x;if(y<iy0)iy0=y;if(y>iy1)iy1=y}
+ if(ix1<=ix0||iy1<=iy0)return null;const pad=14;ix0=Math.max(0,ix0-pad);iy0=Math.max(0,iy0-pad);ix1=Math.min(P.w,ix1+pad);iy1=Math.min(P.h,iy1+pad);
+ return {x0:ix0,y0:iy0,x1:ix1,y1:iy1}}
+async function zoneRead(P,box,kind,variant){const T=box.tight||tightBox(P,box);if(!T)return null;const ix0=T.x0,iy0=T.y0,ix1=T.x1,iy1=T.y1;
+ const cw=ix1-ix0,ch=iy1-iy0,s=ch<50?Math.min(2.2,70/ch):ch>160?Math.max(.6,120/ch):1;const c=document.createElement('canvas');c.width=Math.round(cw*s)+40;c.height=Math.round(ch*s)+40;const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);
+ if(variant==='bin'){const id=cx.createImageData(cw,ch);for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const v=P.bin[(iy0+y)*P.w+ix0+x]?0:255,j=(y*cw+x)*4;id.data[j]=id.data[j+1]=id.data[j+2]=v;id.data[j+3]=255}const t=document.createElement('canvas');t.width=cw;t.height=ch;t.getContext('2d').putImageData(id,0,0);cx.imageSmoothingQuality='high';cx.drawImage(t,20,20,cw*s,ch*s)}
+ else{/* niveaux de gris de l'encre seule : le fond et les restes de pointillés sont blanchis */const tc=document.createElement('canvas');tc.width=cw;tc.height=ch;const tx=tc.getContext('2d');const td=tx.createImageData(cw,ch);
+  for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const i=(iy0+y)*P.w+ix0+x;let ink=P.bin[i];if(!ink)for(let dy=-1;dy<=1&&!ink;dy++)for(let dx=-1;dx<=1&&!ink;dx++){const k=i+dy*P.w+dx;if(k>=0&&k<P.bin.length&&P.bin[k])ink=1}const v=ink?P.gray[i]:255,j=(y*cw+x)*4;td.data[j]=td.data[j+1]=td.data[j+2]=v;td.data[j+3]=255}
+  tx.putImageData(td,0,0);cx.imageSmoothingQuality='high';cx.drawImage(tc,20,20,cw*s,ch*s);
+  if(variant==='bold'){/* traits épaissis : minimum sur un voisinage 3×3 */const W2=c.width,H2=c.height,id=cx.getImageData(0,0,W2,H2),src=new Uint8ClampedArray(W2*H2);for(let i=0;i<src.length;i++)src[i]=id.data[i*4];
+   const r=Math.max(1,Math.round(s*1.2));for(let y=0;y<H2;y++)for(let x=0;x<W2;x++){let m=255;for(let dy=-r;dy<=r;dy++){const yy=y+dy;if(yy<0||yy>=H2)continue;for(let dx=-r;dx<=r;dx++){const xx=x+dx;if(xx<0||xx>=W2)continue;const v=src[yy*W2+xx];if(v<m)m=v}}const j=(y*W2+x)*4;id.data[j]=id.data[j+1]=id.data[j+2]=m}cx.putImageData(id,0,0)}}
+ const w=await ocrWorker();try{await w.setParameters({tessedit_pageseg_mode:ch*s>130?'6':'7',tessedit_char_whitelist:WL[kind]||''});const r=await w.recognize(c);
+  return {text:String(r.data.text||'').replace(/\s+/g,' ').trim(),conf:Math.round(r.data.confidence||0)}}
+ finally{await w.setParameters({tessedit_pageseg_mode:'3',tessedit_char_whitelist:''})}}
+/* étiquettes imprimées : mots de la lecture pleine page qui ressemblent à l'étiquette du champ */
+const LSTOP=new Set(['de','du','la','le','les','et','des','un','une','a','au','l','d','en','il','t','ce','que']);
+function findLabel(lines,f){const toks=norm(cleanLabel(f.n)).split(' ').filter(t=>t.length>=2&&!LSTOP.has(t));if(!toks.length)return null;let best=null;
+ lines.forEach((l,li)=>{const ws=(l.words||[]).filter(w=>w.b);if(!ws.length)return;const nw=ws.map(w=>norm(w.t));const hit=[];
+  for(const t of toks){let bj=-1,bs=0;nw.forEach((x,j)=>{if(!x)return;for(const y of [x,...x.split(' ')]){const s=y===t?1:y.includes(t)&&t.length>=4?.9:sim(y,t);if(s>bs){bs=s;bj=j}}});if(bs>=(t.length<=3?.99:.74))hit.push(bj)}
+  const sc=hit.length/toks.length;if(sc<(toks.length===1?1:.6))return;const js=[...new Set(hit)].sort((a,b)=>a-b);
+  const span=js[js.length-1]-js[0]+1;if(span>toks.length+3)return;let je=js[js.length-1];if(ws[je+1]&&/^[:;.]+$/.test(ws[je+1].t))je++;
+  const bb={x0:Math.min(...js.map(j=>ws[j].b.x0)),x1:ws[je].b.x1,y0:Math.min(...js.map(j=>ws[j].b.y0)),y1:Math.max(...js.map(j=>ws[j].b.y1))};
+  const score=sc-(js[0]>2?.05:0)+(ws[je].t.includes(':')?.03:0);if(!best||score>best.score)best={...bb,li,score,firstWord:js[0],lastWord:je}});
+ return best}
+/* cases cochées, croix ou mot entouré */
+function findSquares(P,rx0,ry0,rx1,ry1,H){rx0=Math.max(0,rx0|0);ry0=Math.max(0,ry0|0);rx1=Math.min(P.w,rx1|0);ry1=Math.min(P.h,ry1|0);const W=rx1-rx0,HH=ry1-ry0;if(W<4||HH<4)return [];const lab=new Int32Array(W*HH);let id=0;const out=[];
+ for(let y=0;y<HH;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!P.bin[(ry0+y)*P.w+rx0+x])continue;id++;const st=[y*W+x];lab[y*W+x]=id;let ax=W,bx=0,ay=HH,by=0;
+  while(st.length){const k=st.pop(),yy=(k/W)|0,xx=k%W;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=HH||nx>=W)continue;const q=ny*W+nx;if(!lab[q]&&P.bin[(ry0+ny)*P.w+rx0+nx]){lab[q]=id;st.push(q)}}}
+  const bw=bx-ax+1,bh=by-ay+1;if(Math.min(bw,bh)<.6*H||Math.min(bw,bh)>2.8*H||Math.max(bw,bh)/Math.min(bw,bh)>2.3)continue;
+  let edge=0,per=0;const on=(yy,xx)=>lab[yy*W+xx]===id;for(let x=ax;x<=bx;x++){per+=2;edge+=(on(ay,x)||on(ay+1,x)||on(ay+2,x)?1:0)+(on(by,x)||on(by-1,x)||on(by-2,x)?1:0)}
+  for(let y=ay;y<=by;y++){per+=2;edge+=(on(y,ax)||on(y,ax+1)||on(y,ax+2)?1:0)+(on(y,bx)||on(y,bx-1)||on(y,bx-2)?1:0)}if(edge/per>=.4)out.push({x0:rx0+ax,y0:ry0+ay,x1:rx0+bx,y1:ry0+by})}
+ return out}
+function readMarks(P,words,opts,zone){const found=[];for(const [code,name] of opts){const toks=norm(name).split(' ').filter(t=>t.length>=2).sort((a,b)=>b.length-a.length);if(!toks.length)continue;const t=toks[0];let bw=null,bs=0;
+  for(const w of words){const n=norm(w.t);const s=Math.max(sim(n,t),n.length>t.length&&n.endsWith(t)?.95:0,t.length>=4&&n.includes(t)?.9:0);if(s>bs){bs=s;bw=w}}
+  if(bw&&bs>=.7){let b={...bw.b};const all=norm(name),before=all.indexOf(t);/* option en plusieurs mots : on remonte au premier mot, où se trouve la case */
+   if(before>0){const cwid=(b.x1-b.x0)/Math.max(1,t.length);const lim=b.x0-before*cwid*1.8;const left=words.filter(w=>w.b&&w.b.x1<=b.x0+2&&w.b.x0>=lim&&Math.abs((w.b.y0+w.b.y1)/2-(b.y0+b.y1)/2)<(b.y1-b.y0)*.7);if(left.length)b.x0=Math.min(...left.map(w=>w.b.x0));else b.x0=Math.round(b.x0-before*cwid)}
+   found.push({code,name,b,t:norm(bw.t)})}}
+ if(found.length<2)return zone?marksBySquares(P,opts,zone):null;const hs=found.map(o=>o.b.y1-o.b.y0).sort((a,b)=>a-b),H=Math.max(14,hs[hs.length>>1]);
+ /* la case : petit carré à gauche du mot (ou collé au mot) ; on mesure l'encre à l'intérieur */
+ const boxOf=o=>{const rx0=Math.max(0,Math.round(o.b.x0-3.2*H)),rx1=Math.min(P.w,Math.round(o.b.x0+1.6*H)),ry0=Math.max(0,Math.round(o.b.y0-1.2*H)),ry1=Math.min(P.h,Math.round(o.b.y1+1.2*H));const W=rx1-rx0,HH=ry1-ry0;if(W<4||HH<4)return null;
+  const lab=new Int32Array(W*HH);let best=null,id=0;for(let y=0;y<HH;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!P.bin[(ry0+y)*P.w+rx0+x])continue;id++;const st=[y*W+x];lab[y*W+x]=id;let ax=W,bx=0,ay=HH,by=0,n=0;
+   while(st.length){const k=st.pop(),yy=(k/W)|0,xx=k%W;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=HH||nx>=W)continue;const q=ny*W+nx;if(!lab[q]&&P.bin[(ry0+ny)*P.w+rx0+nx]){lab[q]=id;st.push(q)}}}
+   const bw=bx-ax+1,bh=by-ay+1;/* le carré imprimé : côté proche de la hauteur du texte, bords encrés */
+   const sq=Math.min(bw,bh)>=.6*H&&Math.min(bw,bh)<=2.6*H&&Math.max(bw,bh)/Math.min(bw,bh)<1.9;if(!sq)continue;
+   let edge=0,per=0;for(let x=ax;x<=bx;x++){per+=2;edge+=(lab[ay*W+x]===id||lab[(ay+1)*W+x]===id||lab[(ay+2)*W+x]===id?1:0)+(lab[by*W+x]===id||lab[(by-1)*W+x]===id||lab[(by-2)*W+x]===id?1:0)}
+   for(let y=ay;y<=by;y++){per+=2;edge+=(lab[y*W+ax]===id||lab[y*W+ax+1]===id||lab[y*W+ax+2]===id?1:0)+(lab[y*W+bx]===id||lab[y*W+bx-1]===id||lab[y*W+bx-2]===id?1:0)}
+   if(edge/per<.55)continue;const dist=Math.abs((rx0+bx)-o.b.x0);if(!best||dist<best.dist)best={x0:rx0+ax,y0:ry0+ay,x1:rx0+bx,y1:ry0+by,dist}}
+  return best};
+ const sc=found.map(o=>{const B=boxOf(o);let s;if(B){const m=Math.max(3,Math.round((B.x1-B.x0)*.18));s=inkRatio(P,B.x0+m,B.y0+m,B.x1-m,B.y1-m)+.5*inkRatio(P,B.x1,B.y0-1.2*H,B.x1+1.2*H,B.y0)}
+  else{const b=o.b,h=H;s=inkRatio(P,b.x0-2.1*h,b.y0-.6*h,b.x0-3,b.y1+.4*h)}
+  const b=o.b,h=H;const ring=inkRatio(P,b.x0-.7*h,b.y0-.8*h,b.x1+.7*h,b.y0-.15*h)+inkRatio(P,b.x0-.7*h,b.y1+.15*h,b.x1+.7*h,b.y1+.8*h);return {...o,box:!!B,s:s+ring*.9}}).sort((a,b)=>b.s-a.s);
+ const med=sc[Math.floor(sc.length/2)].s,second=sc[1].s,top=sc[0];if(top.s-second>.03&&top.s>med+.03)return {code:top.code,margin:top.s-second};return {ambiguous:true}}
+/* secours : cases imprimées repérées dans l'ordre de lecture, associées aux options dans le même ordre */
+function marksBySquares(P,opts,z){const sq=findSquares(P,z.x0,z.y0,z.x1,z.y1,z.h);if(sq.length!==opts.length)return null;
+ sq.sort((a,b)=>Math.abs(a.y0-b.y0)>z.h?a.y0-b.y0:a.x0-b.x0);const sc=sq.map((B,i)=>{const m=Math.max(3,Math.round((B.x1-B.x0)*.18));return {code:opts[i][0],s:inkRatio(P,B.x0+m,B.y0+m,B.x1-m,B.y1-m)+.5*inkRatio(P,B.x1,B.y0-1.2*z.h,B.x1+1.2*z.h,B.y0)}}).sort((a,b)=>b.s-a.s);
+ const med=sc[Math.floor(sc.length/2)].s;if(sc[0].s-sc[1].s>.03&&sc[0].s>med+.03)return {code:sc[0].code,margin:sc[0].s-sc[1].s};return {ambiguous:true}}
+const PLACE_RX=/\b(village|quartier|aire|zone|localite|lieu|provenance|destination|territoire)\b/;
+function lexicon(f){const out=new Set();const nf=norm(f.n);
+ if(PLACE_RX.test(nf))for(const o of OU){const n=String(Array.isArray(o)?o[1]:o.n||o.name||'').replace(/\s+(Aire de Sant[ée]|Zone de Sant[ée]|Centre de Sant[ée]|Poste de Sant[ée]|Centre M[ée]dical|Centre Hospitalier|H[ôo]pital.*|Dispensaire|Clinique)$/i,'').trim();if(n.length>=3)out.add(n)}
+ for(const r of RECS){const v=r.attrs[f.id];if(v&&v.length>=3)out.add(v)}for(const e of EVTS){const v=e.values[f.id];if(v&&v.length>=3)out.add(v)}
+ return [...out]}
+function snapLex(f,v){if(!v||v.length<5)return null;let best=null,bs=0;for(const c of lexicon(f)){const s=sim(v,c);if(s>bs){bs=s;best=c}}return bs>=.86&&bs<1?{v:best,s:bs}:null}
+const DIGMAP={O:'0',o:'0',Q:'0',D:'0',U:'0',I:'1',l:'1','|':'1','!':'1',i:'1',']':'1','[':'1',L:'1',Z:'2',z:'2',S:'5',s:'5',$:'5',G:'6',b:'6',T:'7',B:'8',g:'9',q:'9',A:'4'};
+const fixDigits=s=>String(s).replace(/[OoQDUIl|!i\]\[LZzSs$GbTBgqA]/g,c=>DIGMAP[c]||c);
+/* date écrite d/m/aaaa dont les barres ont été lues comme des « 1 » ou des « 7 » */
+function dateBySeps(t,f){const s=t.replace(/\s+/g,'');if(/[\/.\-]/.test(s))return '';if(!/^\d{6,10}$/.test(s))return '';const yNow=+today().slice(0,4);
+ for(let i=1;i<=2;i++)for(let j=i+2;j<=i+3;j++){if(j>=s.length-1)continue;if(!'17'.includes(s[i])||!'17'.includes(s[j]))continue;const d=s.slice(0,i),m=s.slice(i+1,j),y=s.slice(j+1);
+  if(!(y.length===2||y.length===4))continue;const dd=+d,mo=+m,yy=y.length===2?2000+(+y):+y;if(dd<1||dd>31||mo<1||mo>12||yy<2000||yy>yNow+1)continue;
+  const iso=`${yy}-${String(mo).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;return f.vt==='DATETIME'?iso+'T00:00:00':iso}return ''}
+function coerce2(f,raw){let v=String(raw||'').trim();if(!v)return '';const k=kindOf(f);
+ if(k==='num'){const m=fixDigits(v).replace(/\s/g,'').match(/\d+/);return m?String(+m[0]):''}
+ if(k==='phone'){let c=fixDigits(v).replace(/[^\d+]/g,'');if(/^243\d{9}$/.test(c))c='+'+c;return /^(\+243\d{9}|0\d{9})$/.test(c)?c:/^0/.test(c)?'':/^\+?\d{8,15}$/.test(c)?c:''}
+ if(k==='date'){const t=fixDigits(v);const sp=dateBySeps(t,f);if(sp)return sp;const d=coerce(f.vt==='DATETIME'?f:{vt:'DATE'},t.replace(/\s*([\/.\-])\s*/g,'$1').replace(/(\d)\s+(?=\d)/g,'$1/'));if(d)return d;
+  const dg=t.replace(/\D/g,'');let m=null;if(dg.length===8)m=[dg.slice(0,2),dg.slice(2,4),dg.slice(4)];else if(dg.length===6)m=[dg.slice(0,2),dg.slice(2,4),dg.slice(4)];
+  if(m){const dd=+m[0],mo=+m[1];if(dd>=1&&dd<=31&&mo>=1&&mo<=12){const y=m[2].length===2?'20'+m[2]:m[2];const iso=`${y}-${String(mo).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;return f.vt==='DATETIME'?iso+'T00:00:00':iso}}return ''}
+ if(k==='time')return coerce(f,fixDigits(v).replace(/[hH]/,':'));
+ if(k==='dec')return coerce(f,fixDigits(v));
+ if(k==='name'){const c=v.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ' \-]/g,' ').replace(/\s+/g,' ').trim();return c.replace(/\b[a-zà-ÿ]{1,1}\b/g,'').trim().length>=3?c:''}
+ if(f.os){const d=coerce(f,v);if(d)return d;let best=null,bs=0;for(const [c,n] of optPairs(f.os)){const s=Math.max(sim(v,n),sim(v,c));if(s>bs){bs=s;best=c}}return bs>=.72?best:''}
+ return coerce(f,v)}
+/* extraction : pour chaque champ, la meilleure des lectures candidates */
+async function extractSmart(R,fields){const base=extract(R.lines,fields);const byId=Object.fromEntries(base.map(s=>[s.f.id,s]));
+ let P=R.prep;if(!P&&R.blob){try{P=await prepImage(R.blob)}catch(e){P=null}}
+ if(!P||!R.lines.some(l=>l.words&&l.words.some(w=>w.b)))return base;
+ const labs=[];for(const f of fields){if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))continue;const L=findLabel(R.lines,f);if(L)labs.push({f,L})}
+ /* une ligne d'étiquette ne sert qu'au champ qui lui ressemble le plus */
+ const keep=[];for(const a of labs.sort((x,y)=>y.L.score-x.L.score)){if(keep.some(b=>b.L.li===a.L.li&&!(a.L.x0>b.L.x1||b.L.x0>a.L.x1)))continue;keep.push(a)}
+ keep.sort((a,b)=>a.L.y0-b.L.y0);const out=[];
+ for(let i=0;i<keep.length;i++){const {f,L}=keep[i];const h=Math.max(18,L.y1-L.y0);
+  const prev=keep.filter(o=>o.L.y1<L.y0-h*.5).map(o=>o.L.y1).reduce((a,b)=>Math.max(a,b),0);const next=keep.filter(o=>o.L.y0>L.y1+h*.5).map(o=>o.L.y0).reduce((a,b)=>Math.min(a,b),P.h);
+  const right=keep.filter(o=>o!==keep[i]&&Math.abs(o.L.y0-L.y0)<h&&o.L.x0>L.x1).map(o=>o.L.x0).reduce((a,b)=>Math.min(a,b),P.w-8);
+  const zy0=Math.max(L.y0-1.4*h,(prev+L.y0)/2),zy1=Math.min(L.y1+1.2*h,(L.y1+next)/2);const cands=[];
+  const isOpt=f.os||f.vt==='BOOLEAN'||f.vt==='TRUE_ONLY';let ambig=false;
+  if(isOpt){const opts=f.os?optPairs(f.os):f.vt==='BOOLEAN'?[['true','Oui'],['false','Non']]:[['true','Oui']];
+   const ws=R.lines.flatMap(l=>(l.words||[]).filter(w=>w.b&&w.b.y0>=zy0-h&&w.b.y1<=Math.min(next,L.y1+3.5*h)&&w.b.x0>=L.x1-4));
+   const mk=readMarks(P,ws,opts,{x0:L.x1-4,y0:L.y0-.8*h,x1:right,y1:Math.min(next-2,L.y1+3.5*h),h});if(mk&&mk.ambiguous)ambig=true;else if(mk)cands.push({val:mk.code,raw:(opts.find(o=>o[0]===mk.code)||[])[1]||mk.code,conf:mk.margin>.08?90:70,src:'case cochée'})}
+  const kind=kindOf(f);let empty=inkCount(P,L.x1+6,zy0,right,zy1)<Math.max(90,h*h*.12);
+  if(!ambig&&(!isOpt||!cands.length)){for(const zone of [{x0:L.x1+6,y0:zy0,x1:right,y1:zy1,cy:(L.y0+L.y1)/2}]){if(empty)break;zone.tight=tightBox(P,zone);if(!zone.tight)break;
+    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)break}}
+    for(const variant of ['gray','bin','bold']){const r=await zoneRead(P,zone,kind,variant);if(!r||!r.text)continue;let val=(f.os?coerce2(f,r.text):coerce2(f,r.text));let snapped=null;
+     if(val&&['TEXT','LONG_TEXT'].includes(f.vt)&&!f.os){snapped=snapLex(f,val);if(snapped)val=snapped.v}cands.push({val,raw:r.text,conf:r.conf+(snapped?15:0),src:variant});if(val&&r.conf>=85&&variant==='gray')break}}
+   if(empty&&!isOpt&&L.x1>P.w*.55){const z2={x0:L.x0,y0:L.y1+2,x1:P.w-8,y1:Math.min(next-2,L.y1+2.6*h)};if(inkCount(P,z2.x0,z2.y0,z2.x1,z2.y1)>=Math.max(90,h*h*.12)){const r=await zoneRead(P,z2,kind,'gray');if(r&&r.text){const val=coerce2(f,r.text);cands.push({val,raw:r.text,conf:r.conf,src:'dessous'});empty=false}}}}
+  const b=byId[f.id];if(b&&!ambig)cands.push({val:b.val,raw:b.raw,conf:b.conf,src:'page'});
+  if(!cands.length)continue;
+  const votes={};for(const c of cands)if(c.val)votes[norm(c.val)]=(votes[norm(c.val)]||0)+1;
+  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)};
+  cands.sort((a,b)=>scoreOf(b)-scoreOf(a));const w=cands[0];if(!w.val&&!w.raw)continue;
+  const line={conf:w.conf,words:[]};const issues=ocrIssues(f,w.raw,w.val,line);if(w.src==='case cochée'&&w.conf<80)issues.push({f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'});
+  const alts=[...new Set(cands.filter(c=>c.val&&c.val!==w.val).map(c=>c.val))].slice(0,3);
+  out.push({f,val:w.val,raw:w.raw,sc:L.score,conf:w.conf,disp:w.val?(f.os?showVal(f,w.val):w.val):w.raw,issues,alts,src:w.src,cands:cands.map(c=>({v:c.val,r:c.raw,c:c.conf,s:c.src,m:c.min,score:Math.round(scoreOf(c))}))})}
+ for(const s of base)if(!out.some(o=>o.f.id===s.f.id))out.push(s);
+ return out}
+
 /* ---- contrôle qualité d'un dossier ou d'un événement ---- */
 const QLV={OK:'OK',WARN:'À vérifier',ERR:'Erreur'};
 function qcRun(kind,obj,rec){const iss=[];const p=PROG[obj.program];if(!p)return iss;if(kind==='tei'&&p.ev)return iss;
@@ -566,9 +773,9 @@ async function scanSheet(file,fields,pre,after,tplKey){const z=$('#ocrZ');z.inne
   const choice=await dialog(`<h3>La fiche ne correspond pas au modèle attendu</h3><p>Modèle du formulaire : <b>${esc(mine?.label||'')}</b> (concordance ${Math.round((mine?.score||0)*100)} %, ${mine?.matched||0} champ(s) retrouvé(s)).</p>${recognized(best)&&best.key!==tplKey?`<p>Elle ressemble plutôt à : <b>${esc(best.label)}</b> (${Math.round(best.score*100)} %).</p>`:'<p>Aucun modèle connu n\u2019a été reconnu : fiche d\u2019un autre type, photo floue ou mal cadrée.</p>'}<img src="${u}" alt="Fiche" style="max-width:100%;max-height:240px;border-radius:8px">`,[['Annuler le scan','no'],['Continuer quand même','yes','p']]);
   if(choice!=='yes'){z.innerHTML='<p class="small mut">Scan annulé : la photo n\u2019a pas été jointe.</p>';return}}
  PENDING_PHOTOS.push({blob,text:R.text,conf:R.conf,tpl:mine?.label||''});
- const sug=extract(R.lines,fields);
+ {const s=$('#ocrS');if(s)s.textContent='Lecture des écritures manuscrites…'}let sug;try{sug=await extractSmart(R,fields)}catch(e){console.warn(e);sug=extract(R.lines,fields)}R.prep=null;
  z.innerHTML=`<div style="margin-top:12px" class="grid"><div><img src="${u}" alt="Fiche scannée" style="width:100%;border-radius:8px;border:1px solid var(--line)"><p class="small ${R.conf<60?'wrn':'mut'}">Modèle : ${esc(mine?.label||'')} · concordance ${Math.round((mine?.score||0)*100)} % · qualité de lecture ${R.conf} %</p><details><summary class="small">Texte lu</summary><pre class="ocr">${esc(R.text)}</pre></details></div>
- <div>${sug.length?`<p style="margin-top:0"><b>${sug.length} valeur(s) proposée(s)</b> <span class="small mut">à vérifier avant d'appliquer</span></p><div class="sug">${sug.map((s,i)=>`<input type="checkbox" id="sg${i}" ${s.val&&!s.issues.some(q=>q.lvl==='err')?'checked':''} style="width:20px;height:20px;margin-top:10px"><label for="sg${i}"><span class="small mut">${esc(cleanLabel(s.f.n))}</span><input class="i" id="sv${i}" value="${esc(s.disp)}">${s.issues.map(q=>`<div class="${q.lvl==='err'?'err':'wrn'}">${esc(q.t+(q.m?' : '+q.m:''))}</div>`).join('')}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn p s" id="apply" type="button">Appliquer au formulaire</button></div>`:'<p class="mut">Aucune valeur extraite. La photo est jointe ; complétez à la main.</p>'}</div></div>`;
+ <div>${sug.length?`<p style="margin-top:0"><b>${sug.length} valeur(s) proposée(s)</b> <span class="small mut">à vérifier avant d'appliquer</span></p><div class="sug">${sug.map((s,i)=>`<input type="checkbox" id="sg${i}" ${s.val&&!s.issues.some(q=>q.lvl==='err')?'checked':''} style="width:20px;height:20px;margin-top:10px"><label for="sg${i}"><span class="small mut">${esc(cleanLabel(s.f.n))}${s.src==='case cochée'?' · case cochée':s.src==='chiffres'?' · chiffres manuscrits':''}</span><input class="i" id="sv${i}" value="${esc(s.disp)}" ${s.alts&&s.alts.length?`list="sa${i}"`:''}>${s.alts&&s.alts.length?`<datalist id="sa${i}">${s.alts.map(v=>`<option value="${esc(s.f.os?showVal(s.f,v):v)}">`).join('')}</datalist><span class="small mut">Autres lectures possibles : ${s.alts.map(v=>esc(s.f.os?showVal(s.f,v):v)).join(' · ')}</span>`:''}${s.issues.map(q=>`<div class="${q.lvl==='err'?'err':'wrn'}">${esc(q.t+(q.m?' : '+q.m:''))}</div>`).join('')}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn p s" id="apply" type="button">Appliquer au formulaire</button></div>`:'<p class="mut">Aucune valeur extraite. La photo est jointe ; complétez à la main.</p>'}</div></div>`;
  if(sug.length)$('#apply').onclick=()=>{let n=0;sug.forEach((s,i)=>{if(!$('#sg'+i).checked)return;const typed=$('#sv'+i).value;const v=coerce(s.f,typed);if(v!==''){setField(s.f,pre,v);n++;if(typed===s.disp){PENDING_OCR.vals[s.f.id]=v;PENDING_OCR.qc=PENDING_OCR.qc.filter(q=>q.f!==s.f.id).concat(s.issues)}}});after&&after();toast(n+' champ(s) pré-rempli(s) : vérifiez avant d\u2019enregistrer')}}
 
 /* ---- traitement en masse ---- */
@@ -612,12 +819,12 @@ function batchEnd(){const ok=BATCH.filter(r=>r.status==='ok');const rej=BATCH.fi
  const by={};for(const r of ok)by[r.det.label]=(by[r.det.label]||0)+1;
  $('#bSum').innerHTML=Object.keys(by).length?`<div class="card"><b>Modèles détectés dans le lot</b><div class="scroll"><table class="t" style="margin-top:6px"><thead><tr><th>Modèle</th><th style="text-align:right">Fiches</th></tr></thead><tbody>${Object.entries(by).sort((x,y)=>y[1]-x[1]).map(([k,n])=>`<tr><td>${esc(k)}</td><td style="text-align:right">${n}</td></tr>`).join('')}${rej.length?`<tr><td class="err">Écartées ou en erreur</td><td style="text-align:right">${rej.length}</td></tr>`:''}</tbody></table></div></div>`:'';
  $('#bEnd').innerHTML=`<div class="card"><p><b>${ok.length}</b> fiche(s) enregistrée(s), dont <b>${err}</b> avec erreurs à corriger ; <b>${rej.length}</b> écartée(s). L'export Excel range chaque fiche dans la feuille de son modèle.</p><div class="row"><button class="btn p" id="bX" ${ok.length?'':'disabled'}>Exporter ce lot en Excel (contrôle qualité)</button></div></div>`;
- $('#bX').onclick=async()=>{const live=BATCH.filter(r=>r.status==='ok');const rc=live.map(r=>RECS.find(x=>x.uid===r.rec.uid)).filter(Boolean);const ev=live.map(r=>r.ev&&EVTS.find(x=>x.uid===r.ev.uid)).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}if(await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)){S.lastExport=nowIso();await saveSettings();exportNag()}}}
+ $('#bX').onclick=async()=>{if(BATCH.some(r=>r.status==='lecture')){toast('Une fiche est encore en cours de lecture : patientez quelques secondes');return}const live=BATCH.filter(r=>r.status==='ok'&&r.rec);const rc=live.map(r=>RECS.find(x=>x.uid===r.rec.uid)).filter(Boolean);const ev=live.map(r=>r.ev&&EVTS.find(x=>x.uid===r.ev.uid)).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}if(await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)){S.lastExport=nowIso();await saveSettings();exportNag()}}}
 async function uncommit(row){if(row.ev){for(const ph of row.ev.photos||[])await del('photos',ph);await del('events',row.ev.uid);EVTS=EVTS.filter(e=>e.uid!==row.ev.uid)}
  if(row.rec){for(const ph of row.rec.photos||[])await del('photos',ph);await del('records',row.rec.uid);RECS=RECS.filter(r=>r.uid!==row.rec.uid)}row.rec=null;row.ev=null;row.iss=[]}
 async function commitScan(row,t){const R=row.R,blob=row.blob,ou=row.ou,dt=row.dt;row.det=t;
 const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
-    const ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])]);
+    let ex;try{ex=await extractSmart(R,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])])}catch(e){console.warn(e);ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])])}R.prep=null;
     const attrs={},values={},ocrVals={},aQc=[],eQc=[];for(const s of ex){if(!s.val&&!s.issues.length)continue;const isA=!!ATT[s.f.id]&&p.a.some(a=>a[0]===s.f.id);if(s.val){(isA?attrs:values)[s.f.id]=s.val;ocrVals[s.f.id]=s.val}(isA?aQc:eQc).push(...s.issues)}
     const phId=uid();await put('photos',phId,{id:phId,blob,text:R.text,conf:R.conf,tpl:t.label,at:nowIso()});const now=nowIso();
     const rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,single:!!p.ev,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
@@ -634,7 +841,7 @@ function drawBatch(){const l=$('#bL');if(!l)return;l.innerHTML=BATCH.map((r,i)=>
  l.querySelectorAll('[data-tpl]').forEach(b=>b.onclick=async()=>{const r=BATCH[+b.dataset.tpl];const det=detectTemplate(r.R.lines);
   const k=await dialog(`<p>Modèle à appliquer à <b>${esc(r.name)}</b>. Les valeurs seront extraites à nouveau puis contrôlées${r.status==='ok'?' ; le dossier créé avec l’ancien modèle sera remplacé':''}.</p><select class="i" id="fT">${det.map(t=>`<option value="${t.key}" ${r.det&&r.det.key===t.key?'selected':''}>${esc(t.label)} (${Math.round(t.score*100)} %)</option>`).join('')}</select>`,[['Annuler',''],['Appliquer','ok','p']]);
   if(k!=='ok')return;const t=det.find(x=>x.key===$('#fT').value);if(!t)return;
-  try{await uncommit(r);await commitScan(r,t)}catch(er){r.status='erreur';r.why=er.message||String(er)}await refresh();drawBatch();batchEnd()})}
+  r.status='lecture';drawBatch();try{await uncommit(r);await commitScan(r,t)}catch(er){r.status='erreur';r.why=er.message||String(er)}await refresh();drawBatch();batchEnd()})}
 
 /* ================= export / import ================= */
 function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-01';
@@ -1246,7 +1453,9 @@ const HELP=[
 <p>Le détail des anomalies est affiché dans le dossier. Dans la liste d’un programme, le filtre « Avec erreurs » retrouve les dossiers à corriger.</p>`},
 {id:'scan',t:'Scanner une fiche papier',h:`<p>Dans un formulaire, deux boutons : <b>Scanner</b> (appareil photo) et <b>Parcourir</b> (image déjà enregistrée sur le téléphone).</p>
 <ol><li>L’application vérifie d’abord que la photo correspond bien au modèle de la fiche ouverte. Si ce n’est pas le cas, elle le dit et ne remplit rien.</li><li>Elle lit le texte (sans réseau) et propose des valeurs. <b>Vérifiez-les</b> puis « Appliquer au formulaire ».</li><li>La photo reste jointe au dossier : touchez la vignette pour la revoir avec le texte lu.</li></ol>
-<p>Pour une bonne lecture : fiche à plat, bien éclairée, sans ombre, toute la page dans le cadre, téléphone parallèle à la feuille.</p>`},
+<p>Pour une bonne lecture : fiche à plat, bien éclairée, sans ombre, toute la page dans le cadre, téléphone parallèle à la feuille.</p>
+<p><b>Écriture manuscrite.</b> L’application redresse la photo, corrige l’éclairage, efface les lignes pointillées, puis relit chaque zone écrite à côté de son étiquette. Les chiffres (âges, dates, téléphones, effectifs) sont lus par un lecteur spécialisé dans les chiffres manuscrits, et les cases cochées sont repérées directement. Les noms écrits en lettres attachées restent les plus difficiles : relisez-les toujours. Quand plusieurs lectures sont possibles, elles sont proposées sous le champ.</p>
+<p>Pour aider la lecture, demandez aux personnes qui remplissent les fiches : chiffres bien séparés, dates au format jj/mm/aaaa, noms en majuscules d’imprimerie, une croix franche dans la case plutôt qu’un trait au bord, et rien d’écrit sur l’étiquette imprimée.</p>`},
 {id:'masse',t:'Scans en masse',h:`<p>L’onglet <b>Scans en masse</b> traite une pile de fiches d’un coup, même de modèles différents.</p>
 <ol><li>« Scanner une fiche » pour photographier les fiches l’une après l’autre, ou « Parcourir les fichiers » pour choisir plusieurs images.</li><li>« Lancer le traitement » : chaque fiche est lue, son modèle est reconnu automatiquement, un dossier est créé et contrôlé.</li><li>Les fiches non reconnues sont <b>écartées</b> : « Choisir le modèle » permet de l’indiquer à la main. Si le modèle détecté est faux, « Changer de modèle ».</li><li>« Ouvrir » pour relire et corriger chaque dossier. Le résumé en fin de lot compte les fiches par modèle.</li></ol>`},
 {id:'contacts',t:'Contacts : identification et suivi individuel',h:`<p>La fiche papier « Identification et suivi individuel des contacts » a <b>deux parties</b>, qui forment un seul programme dans DHIS2 (Contacts MVE). L’application les sépare en deux écrans reliés au même dossier.</p>
@@ -1320,7 +1529,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v9';
+const APP_V='tracker-offline-v10';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}
