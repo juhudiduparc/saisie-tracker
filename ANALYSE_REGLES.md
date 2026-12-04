@@ -74,10 +74,29 @@ Ce document liste les anomalies de paramétrage relevées dans DHIS2. L'applicat
 - Alerte-Cas MVE : la règle « 000ENR - Masquer les autres étapes si alerte n'est pas validée » masque l'étape `oDljXpltxoo`, absente du programme.
 - 17 règles n'ont aucune action exploitable (règles vides ou uniquement des envois de SMS/messages, non gérés hors ligne) : 01DATE - Erreur si DDS n'est postérieure à la date de notification.; Afficher Kin; CheckIdPEV; Erreur : Femmes enceintes vaccinées; HOS - Masquer detalis si pas isolement; Hide Birth details; LAB01 - Assignez les détails du prélèvement au Labo; Rendre obligatoire les sympromes et classification  si contact est vu; S7 - Rendre obligatoire Date d'isolement; SMS: Send notification when birth notified to CRVS; SMS: Send notification when certificate not delivered; SUIV - Masquer elements de suivi; SUIV - Rendre coordonnées géographiques; System: Send notification when birth notified to CRVS; System: Send notification when certificate not delivered; System: Send notification when certificate received; Warning 6 weeks.
 
-## 5. Recommandations
+## 5. Couverture des fiches papier
 
-1. Assigner les programmes Naissance-Vaccination et Visite à domicile aux unités de la ZS Watsa, ou confirmer qu'ils ne doivent pas y être utilisés.
+Programmes DHIS2 accessibles depuis le compte : 6. L'outil couvre les 5 programmes qui ont des champs paramétrés.
+
+| Fiche | Situation dans DHIS2 | Dans l'outil |
+|---|---|---|
+| Naissance couplée à la vaccination | Programme Tracker, non assigné aux unités de la ZS Watsa | Oui (procuration et vaccination en étapes du dossier) |
+| Identification et suivi des contacts | Programme Tracker, assigné aux 18 aires | Oui |
+| Listage des contacts d'un cas | Pas de formulaire propre : chaque contact est un dossier du programme contacts, relié au cas | Oui : saisie en tableau depuis le dossier du cas |
+| Suivi journalier de plusieurs contacts | Étape « Suivi journalier » de chaque contact | Oui : suivi du jour en tableau |
+| Visite à domicile | Programme Tracker, non assigné aux unités de la ZS Watsa | Oui |
+| Notification d'alerte et investigation de cas (prélèvement, labo, prise en charge, statut final, PCI, localisation) | Programme Tracker à 8 étapes, assigné aux 18 aires | Oui, une étape par fiche papier |
+| Accident de travail et maladie professionnelle | Programme d'événements (38 champs), non assigné aux unités de la ZS Watsa | Oui, ajouté comme fiche simple |
+| Synthèse des mouvements aux PoE | Programme d'événements sans aucun champ, non assigné | Non : rien à saisir tant qu'il n'est pas paramétré |
+| 15 rapports hebdomadaires MVE et 1 rapport MPOX | Formulaires agrégés (data sets) | Non : totaux à saisir dans DHIS2, module Saisie de données |
+
+Anomalie supplémentaire (accident de travail) : la règle « Masquer Décès si Guéri » a pour condition `!d2:hasValue(#{GUERI}) && #{GUERI}== '1'`, qui ne peut jamais être vraie (variable à la fois vide et égale à '1', et un champ Oui/Non ne vaut jamais '1'). Condition attendue : `#{GUERI} == true`.
+
+## 6. Recommandations
+
+1. Assigner les programmes Naissance-Vaccination, Visite à domicile et Accident de travail aux unités de la ZS Watsa, ou confirmer qu'ils ne doivent pas y être utilisés.
 2. Corriger les comparaisons du tableau 2 : remplacer '0' et '1' par false et true, et aligner les valeurs testées sur les codes ou libellés réels.
 3. Supprimer ou rattacher les variables orphelines (section 3).
 4. Supprimer les règles vides ou sans effet.
-5. Après correction, régénérer `dhis2-logic.json` (même requête que l'export initial) pour mettre l'application à jour.
+5. Paramétrer le programme « Synthèse des mouvements aux PoE » (aucun champ) ou le retirer.
+6. Après correction, régénérer `dhis2-logic.json` (même requête que l'export initial) pour mettre l'application à jour.

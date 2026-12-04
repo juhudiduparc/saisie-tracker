@@ -60,6 +60,7 @@ main{max-width:940px;margin:0 auto;padding:18px max(4vw,14px) 90px}
 </header>
 <nav class="tabs" id="tabs">
   <button data-v="home" aria-current="true">Programmes</button>
+  <button data-v="guide">Quelle fiche ?</button>
   <button data-v="batch">Scans en masse</button>
   <button data-v="search">Rechercher</button>
   <button data-v="export">Exporter / importer</button>
@@ -103,6 +104,8 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}table.t td,table.t th
 <style>
 .wrn{color:var(--warn);font-size:13px;margin-top:4px}
 .qb{font-size:12px;border-radius:99px;padding:3px 9px;white-space:nowrap;font-weight:600}.qb.e{background:light-dark(#fde2e1,#4a1714);color:var(--err)}.qb.w{background:light-dark(#fff1d2,#3a2e0c);color:var(--warn)}.qb.o{background:light-dark(#e3f4e8,#103020);color:var(--ok)}
+.grid2 td,.grid2 th{padding:4px 6px;vertical-align:top}.grid2 th{font-size:13px;white-space:normal;min-width:110px}.grid2 .i.c{min-height:40px;padding:6px 8px;font-size:15px;min-width:110px}
+.grid2 tr.bad{background:light-dark(#fde2e1,#3a1513)}.grid2 tr.done{opacity:.55}.cbad{border-color:var(--err)!important;outline:2px solid var(--err)}
 .qcbox{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--zone);font-size:14px}.qcbox ul{margin:6px 0 0;padding-left:18px}.qcbox li{margin:2px 0}
 .warnTag{font-size:12px;color:var(--warn);font-weight:600}
 .banner.warn{border-left-color:var(--warn)}
@@ -155,7 +158,7 @@ const all=st=>idb?tx(st,'readonly',s=>s.getAll()):Promise.resolve([...mem[st].va
 /* ================= état et configuration ================= */
 let CFG,OU=[],PROG={},DE={},ATT={},OS={},RECS=[],EVTS=[],LOGIC=null;
 let S={agent:'',ou:'',links:null,bigOs:{},fixRules:true,pinHash:'',lastExport:''};
-const SHORT={SSLpOM0r1U7:'Naissance-Vaccination',wyLS271t8Id:'Contacts MVE',bPjiA2vJKeW:'Visite domicile',wDFB7FFlYQM:'Alerte-Cas MVE'};
+const SHORT={u5sPMHtWkoe:'Accident de travail',SSLpOM0r1U7:'Naissance-Vaccination',wyLS271t8Id:'Contacts MVE',bPjiA2vJKeW:'Visite domicile',wDFB7FFlYQM:'Alerte-Cas MVE'};
 const TET={SSLpOM0r1U7:'EXj3wXNePXh',wyLS271t8Id:'OKol89SAEXa',bPjiA2vJKeW:'SdnMTMyzTLs',wDFB7FFlYQM:'OKol89SAEXa'};
 const DEFAULT_LINKS=[
  {id:'L1',parent:'wDFB7FFlYQM',child:'wyLS271t8Id',label:'Contacts du cas',rel:'G5QMbTukupp',map:[['tBvV2SfZxOf','tBvV2SfZxOf'],['GK0zoBqrpAx','GK0zoBqrpAx'],['GK0zoBqrpAx','WBsvMwMQMNQ']]},
@@ -180,7 +183,7 @@ function showVal(f,v){if(v==null||v==='')return '';if(f.os){const m=new Map(optP
  if(f.vt==='BOOLEAN')return v==='true'?'Oui':'Non';if(f.vt==='TRUE_ONLY')return v==='true'?'Oui':'';
  if(f.vt==='ORGANISATION_UNIT')return ouName(v)||v;return String(v)}
 const ouName=id=>{const o=OU.find(x=>x[0]===id);return o?o[1]:(id||'')};
-function recTitle(r){const p=PROG[r.program];const has=a=>r.attrs[a[0]]&&!a[3];const nm=p.a.filter(a=>has(a)&&a[2]==='TEXT'&&/\bnom|prenom|noms\b/.test(norm(a[1]))).slice(0,2);const idf=p.a.filter(a=>has(a)&&/identifiant|numero|epid/.test(norm(a[1]))).slice(0,1);const vals=[...nm,...idf].map(a=>r.attrs[a[0]]);if(!vals.length)p.a.filter(a=>has(a)&&['TEXT','INTEGER_ZERO_OR_POSITIVE'].includes(a[2])).slice(0,2).forEach(a=>vals.push(r.attrs[a[0]]));return vals.join(' · ')||'(sans nom)'}
+function recTitle(r){const p=PROG[r.program];if(p.ev){const e=EVTS.find(x=>x.tei===r.uid);const v=e?e.values:(r._vals||{});const sd=p.s[0].d;const nm=sd.filter(d=>v[d[0]]&&d[2]==='TEXT'&&!d[3]&&/\bnoms?\b|dossier/.test(norm(d[1]))).slice(0,2).map(d=>v[d[0]]);return [...nm,e?e.date:''].filter(Boolean).join(' · ')||'(fiche sans nom)'}const has=a=>r.attrs[a[0]]&&!a[3];const nm=p.a.filter(a=>has(a)&&a[2]==='TEXT'&&/\bnom|prenom|noms\b/.test(norm(a[1]))).slice(0,2);const idf=p.a.filter(a=>has(a)&&/identifiant|numero|epid/.test(norm(a[1]))).slice(0,1);const vals=[...nm,...idf].map(a=>r.attrs[a[0]]);if(!vals.length)p.a.filter(a=>has(a)&&['TEXT','INTEGER_ZERO_OR_POSITIVE'].includes(a[2])).slice(0,2).forEach(a=>vals.push(r.attrs[a[0]]));return vals.join(' · ')||'(sans nom)'}
 
 /* ================= moteur de règles DHIS2 ================= */
 let RV={},RULES={};const FNC=new Map();
@@ -298,28 +301,28 @@ function bindGps(root){root.querySelectorAll('[data-gps]').forEach(b=>b.onclick=
 let VIEW={v:'home'},DIRTY=false;
 async function go(v,opt={}){if(DIRTY&&!opt.force){if(!await confirmBox('Des modifications ne sont pas enregistrées. Quitter le formulaire ? (un brouillon est conservé)','Quitter'))return false}
  DIRTY=false;VIEW=v;if(!opt.pop)try{history.pushState({v},'')}catch(e){}
- document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.v===v.v||['list','rec','form'].includes(v.v)&&b.dataset.v==='home')));render();window.scrollTo(0,0);return true}
+ document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.v===v.v||['list','rec','form','listing','followup'].includes(v.v)&&b.dataset.v==='home')));render();window.scrollTo(0,0);return true}
 addEventListener('popstate',async e=>{const v=e.state?.v||{v:'home'};if(DIRTY){const ok=await confirmBox('Des modifications ne sont pas enregistrées. Quitter le formulaire ? (un brouillon est conservé)','Quitter');if(!ok){try{history.pushState({v:VIEW},'')}catch(er){}return}}DIRTY=false;go(v,{pop:true,force:true})});
 addEventListener('beforeunload',e=>{if(DIRTY){e.preventDefault();e.returnValue=''}});
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)go({v:b.dataset.v})};
-function render(){const old=$('#app');const a=old.cloneNode(false);old.replaceWith(a);const f={batch:vBatch,home:vHome,list:vList,rec:vRec,form:vForm,search:vSearch,export:vExport,settings:vSettings}[VIEW.v]||vHome;a.innerHTML='';f(a)}
+function render(){const old=$('#app');const a=old.cloneNode(false);old.replaceWith(a);const f={guide:vGuide,listing:vListing,followup:vFollowup,batch:vBatch,home:vHome,list:vList,rec:vRec,form:vForm,search:vSearch,export:vExport,settings:vSettings}[VIEW.v]||vHome;a.innerHTML='';f(a)}
 function exportNag(){const n=RECS.filter(r=>!S.lastExport||r.updatedAt>S.lastExport).length+EVTS.filter(e=>!S.lastExport||e.updatedAt>S.lastExport).length;const el=$('#nag');if(!el)return;
  const days=S.lastExport?Math.floor((Date.now()-new Date(S.lastExport))/864e5):null;el.hidden=!(n>0&&(days===null||days>=3));el.textContent=`${n} élément(s) jamais exporté(s)${days!==null?' · dernier export il y a '+days+' j':''}. Exportez pour ne rien perdre en cas de panne du téléphone.`}
 
 /* ================= accueil ================= */
 function vHome(a){
  a.innerHTML=`<section class="hero"><h2>Saisir sans réseau, exporter vers Excel</h2><p class="mut" style="margin:0">Agent : <b>${esc(S.agent||'non renseigné')}</b> · Unité par défaut : <b>${esc(ouName(S.ou)||'non choisie')}</b> · Règles DHIS2 : <b>${LOGIC?LOGIC.r.length+' actives':'non chargées'}</b></p>
- <div class="row"><button class="btn s" id="hSet">Régler agent, unité, code PIN</button><button class="btn s" id="hExp">Exporter une période</button></div></section>
- <div class="grid">${CFG.p.map(p=>{const n=RECS.filter(r=>r.program===p.id).length;const e=EVTS.filter(x=>x.program===p.id).length;const noOu=LOGIC&&!progOus(p.id);return `<button class="prog" data-p="${p.id}"><b>${n}</b><span class="t">${esc(p.n)}</span><span class="mut small">${esc(p.te)} · ${p.s.length} étape(s) · ${e} événement(s)</span>${noOu?'<span class="warnTag">Non assigné aux unités de la ZS dans DHIS2</span>':''}</button>`}).join('')}</div>`;
- a.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>go({v:'list',p:b.dataset.p}));$('#hSet').onclick=()=>go({v:'settings'});$('#hExp').onclick=()=>go({v:'export'})}
+ <div class="row"><button class="btn s" id="hGuide">Quelle fiche ouvrir ?</button><button class="btn s" id="hSet">Régler agent, unité, code PIN</button><button class="btn s" id="hExp">Exporter une période</button></div></section>
+ <div class="grid">${CFG.p.map(p=>{const n=RECS.filter(r=>r.program===p.id).length;const e=EVTS.filter(x=>x.program===p.id).length;const noOu=LOGIC&&!progOus(p.id);return `<button class="prog" data-p="${p.id}"><b>${p.ev?e:n}</b><span class="t">${esc(p.n)}</span><span class="mut small">${p.ev?'Fiche simple (programme d’événements, sans dossier)':esc(p.te)+' · '+p.s.length+' étape(s) · '+e+' événement(s)'}</span>${noOu?'<span class="warnTag">Non assigné aux unités de la ZS dans DHIS2</span>':''}</button>`}).join('')}</div>`;
+ a.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>go({v:'list',p:b.dataset.p}));$('#hSet').onclick=()=>go({v:'settings'});$('#hExp').onclick=()=>go({v:'export'});$('#hGuide').onclick=()=>go({v:'guide'})}
 
 /* ================= liste ================= */
 function vList(a){const p=PROG[VIEW.p];let q='';
- a.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:12px"><button class="btn s" id="back">← Programmes</button><button class="btn p" id="new">+ Nouveau dossier</button></div><h2 style="font-size:26px;margin-bottom:6px">${esc(p.n)}</h2><p class="mut small" style="margin-top:0">Entité : ${esc(p.te)}</p>${LOGIC&&!progOus(p.id)?'<div class="banner warn">Ce programme n’est assigné à aucune unité de la ZS Watsa dans DHIS2 : la saisie fonctionne, mais l’import dans DHIS2 sera refusé tant que l’administrateur n’a pas assigné les unités.</div>':''}<div class="row" style="margin-bottom:12px"><input class="i" id="q" placeholder="Filtrer par nom, identifiant, téléphone…" style="flex:1 1 220px"><select class="i" id="qf" style="flex:0 1 200px"><option value="">Tous les dossiers</option><option value="E">Avec erreurs</option><option value="W">Erreurs ou à vérifier</option><option value="S">Issus d'un scan</option></select></div><div class="list" id="l"></div>`;let qf='';
- const lvOf=r=>qcLevel([...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r))]);const draw=()=>{const rs=RECS.filter(r=>r.program===p.id&&(!q||norm(JSON.stringify(r.attrs)+' '+r.uid).includes(q))&&(!qf||(qf==='S'?/scan/.test(r.src||''):qf==='E'?lvOf(r)===QLV.ERR:lvOf(r)!==QLV.OK))).sort((x,y)=>y.updatedAt.localeCompare(x.updatedAt));
-  $('#l').innerHTML=rs.length?rs.slice(0,300).map(r=>{const ne=EVTS.filter(e=>e.tei===r.uid).length;return `<button class="it" data-r="${r.uid}"><span><span style="font-weight:600">${esc(recTitle(r))}</span><br><span class="m">${esc(ouName(r.ou))} · inscrit le ${esc(r.enrolledAt)} · ${ne} évt${r.src==='scan'?' · scan':''}</span></span>${qcBadge([...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r))])}<span class="tag">${r.uid}</span></button>`}).join('')+(rs.length>300?`<p class="mut small">${rs.length-300} autres : affinez le filtre.</p>`:''):'<p class="mut">Aucun dossier. Touchez « Nouveau dossier ».</p>';
+ a.innerHTML=`<div class="row" style="justify-content:space-between;margin-bottom:12px"><button class="btn s" id="back">← Programmes</button><button class="btn p" id="new">${p.ev?'+ Nouvelle fiche':'+ Nouveau dossier'}</button></div><h2 style="font-size:26px;margin-bottom:6px">${esc(p.n)}</h2><p class="mut small" style="margin-top:0">${p.ev?'Fiche simple : chaque fiche est un événement indépendant, sans dossier de personne.':'Entité : '+esc(p.te)}</p>${p.id==='wyLS271t8Id'?'<div class="banner">La fiche papier de <b>listage des contacts</b> d’un cas se saisit depuis le dossier du cas (Alerte-Cas MVE), bouton « Fiche de listage des contacts ». La fiche de <b>suivi journalier</b> de plusieurs contacts : bouton « Suivi du jour en tableau » ci-dessous.</div><div class="row" style="margin-bottom:12px"><button class="btn s" id="toList">Fiche de listage des contacts</button><button class="btn s" id="toFu">Suivi du jour en tableau</button></div>':''}${LOGIC&&!progOus(p.id)?'<div class="banner warn">Ce programme n’est assigné à aucune unité de la ZS Watsa dans DHIS2 : la saisie fonctionne, mais l’import dans DHIS2 sera refusé tant que l’administrateur n’a pas assigné les unités.</div>':''}<div class="row" style="margin-bottom:12px"><input class="i" id="q" placeholder="Filtrer par nom, identifiant, téléphone…" style="flex:1 1 220px"><select class="i" id="qf" style="flex:0 1 200px"><option value="">Tous les dossiers</option><option value="E">Avec erreurs</option><option value="W">Erreurs ou à vérifier</option><option value="S">Issus d'un scan</option></select></div><div class="list" id="l"></div>`;let qf='';
+ const lvOf=r=>qcLevel([...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r))]);const txt=r=>JSON.stringify(r.attrs)+' '+r.uid+(p.ev?' '+JSON.stringify(EVTS.find(e=>e.tei===r.uid)?.values||{}):'');const draw=()=>{const rs=RECS.filter(r=>r.program===p.id&&(!q||norm(txt(r)).includes(q))&&(!qf||(qf==='S'?/scan/.test(r.src||''):qf==='E'?lvOf(r)===QLV.ERR:lvOf(r)!==QLV.OK))).sort((x,y)=>y.updatedAt.localeCompare(x.updatedAt));
+  $('#l').innerHTML=rs.length?rs.slice(0,300).map(r=>{const ne=EVTS.filter(e=>e.tei===r.uid).length;return `<button class="it" data-r="${r.uid}"><span><span style="font-weight:600">${esc(recTitle(r))}</span><br><span class="m">${esc(ouName(r.ou))} · ${p.ev?'fiche du':'inscrit le'} ${esc(r.enrolledAt)}${p.ev?'':' · '+ne+' évt'}${/scan/.test(r.src||'')?' · scan':''}</span></span>${qcBadge([...qcRun('tei',r),...EVTS.filter(e=>e.tei===r.uid).flatMap(e=>qcRun('evt',e,r))])}<span class="tag">${r.uid}</span></button>`}).join('')+(rs.length>300?`<p class="mut small">${rs.length-300} autres : affinez le filtre.</p>`:''):'<p class="mut">Aucun dossier. Touchez « Nouveau dossier ».</p>';
   a.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>go({v:'rec',r:b.dataset.r}))};
- draw();$('#q').oninput=e=>{q=norm(e.target.value);draw()};$('#qf').onchange=e=>{qf=e.target.value;draw()};$('#back').onclick=()=>go({v:'home'});$('#new').onclick=()=>go({v:'form',p:p.id,kind:'tei'})}
+ draw();$('#q').oninput=e=>{q=norm(e.target.value);draw()};$('#qf').onchange=e=>{qf=e.target.value;draw()};$('#back').onclick=()=>go({v:'home'});$('#new').onclick=()=>p.ev?go({v:'form',p:p.id,kind:'evt',stage:p.s[0].id,single:1}):go({v:'form',p:p.id,kind:'tei'});if($('#toList'))$('#toList').onclick=()=>go({v:'listing'});if($('#toFu'))$('#toFu').onclick=()=>go({v:'followup'})}
 
 /* ================= recherche ================= */
 function vSearch(a){a.innerHTML=`<h2 style="font-size:26px;margin-bottom:12px">Rechercher un dossier</h2><input class="i" id="q" placeholder="Nom, téléphone, identifiant, n° épid…" autofocus><div class="list" id="l" style="margin-top:12px"></div>`;
@@ -329,6 +332,7 @@ function vSearch(a){a.innerHTML=`<h2 style="font-size:26px;margin-bottom:12px">R
 /* ================= dossier ================= */
 function recCtx(r){return {pid:r.program,stage:'',attrs:r.attrs,values:null,enrollDate:r.enrolledAt,enrollId:r.enrollment,others:EVTS.filter(e=>e.tei===r.uid)}}
 async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'},{force:true});return}const p=PROG[r.program];
+ if(p.ev){const e=EVTS.find(x=>x.tei===r.uid);VIEW={v:'form',p:p.id,kind:'evt',stage:p.s[0].id,r:r.uid,e:e?.uid,single:1};render();return}
  const parent=r.parent?RECS.find(x=>x.uid===r.parent):null;const pl=parent&&links().find(l=>l.id===r.linkId);const kids=links().filter(l=>l.parent===p.id);
  const ru=runRules(recCtx(r));
  a.innerHTML=`<div class="row" style="margin-bottom:12px"><button class="btn s" id="back">← ${esc(p.short)}</button></div>
@@ -342,7 +346,7 @@ async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'}
  ${p.s.map(s=>{const es=EVTS.filter(e=>e.tei===r.uid&&e.stage===s.id).sort((x,y)=>y.date.localeCompare(x.date));const hid=ru.hideStage.has(s.id);const can=!hid&&(s.r||!es.length);
   return `<div class="card ${hid&&!es.length?'dim':''}"><div class="row" style="justify-content:space-between"><h3 style="font-size:18px">${esc(s.n)} <span class="mut small">${s.r?'(répétable)':''}</span></h3>${can?`<button class="btn s p" data-ns="${s.id}">+ Ajouter</button>`:hid?'<span class="small mut">Étape masquée par les règles du programme</span>':''}</div>
   <div class="list" style="margin-top:10px">${es.map(e=>`<button class="it" data-e="${e.uid}"><span>${esc(e.date)} · ${Object.values(e.values).filter(Boolean).length} valeur(s)${e.photos?.length?' · fiche scannée':''}</span><span class="tag">${esc(ouName(e.ou)).slice(0,24)}</span></button>`).join('')||'<span class="mut small">Aucun événement.</span>'}</div></div>`}).join('')}
- ${kids.map(l=>{const ch=RECS.filter(x=>x.parent===r.uid&&x.linkId===l.id);return `<div class="card" style="border-color:var(--co)"><div class="row" style="justify-content:space-between"><h3 style="font-size:18px">${esc(l.label)} (${ch.length})</h3><button class="btn s p" data-nk="${l.id}">+ Ajouter (${esc(PROG[l.child].short)})</button></div><div class="list" style="margin-top:10px">${ch.map(c=>`<button class="it" data-r="${c.uid}"><span><b>${esc(recTitle(c))}</b><br><span class="m">${esc(PROG[c.program].short)}</span></span><span class="tag">${c.uid}</span></button>`).join('')||'<span class="mut small">Aucun enregistrement lié.</span>'}</div></div>`}).join('')}`;
+ ${kids.map(l=>{const ch=RECS.filter(x=>x.parent===r.uid&&x.linkId===l.id);return `<div class="card" style="border-color:var(--co)"><div class="row" style="justify-content:space-between"><h3 style="font-size:18px">${esc(l.label)} (${ch.length})</h3><span class="row" style="gap:6px">${l.id==='L1'?`<button class="btn s" data-listing="${r.uid}">Fiche de listage des contacts</button><button class="btn s" data-fu="${r.uid}">Suivi du jour en tableau</button>`:''}<button class="btn s p" data-nk="${l.id}">+ Ajouter (${esc(PROG[l.child].short)})</button></span></div><div class="list" style="margin-top:10px">${ch.map(c=>`<button class="it" data-r="${c.uid}"><span><b>${esc(recTitle(c))}</b><br><span class="m">${esc(PROG[c.program].short)}</span></span><span class="tag">${c.uid}</span></button>`).join('')||'<span class="mut small">Aucun enregistrement lié.</span>'}</div></div>`}).join('')}`;
  $('#back').onclick=()=>go({v:'list',p:p.id});if(parent)$('#toParent').onclick=e=>{e.preventDefault();go({v:'rec',r:parent.uid})};
  $('#edit').onclick=()=>go({v:'form',p:p.id,kind:'tei',r:r.uid});
  $('#delR').onclick=async()=>{const n=EVTS.filter(e=>e.tei===r.uid).length;const nk=RECS.filter(c=>c.parent===r.uid).length;if(!await confirmBox(`Supprimer définitivement ce dossier, ses ${n} événement(s) et ses photos de cet appareil ?${nk?' Les '+nk+' dossier(s) liés seront conservés mais détachés.':''}`,'Supprimer'))return;
@@ -350,6 +354,7 @@ async function vRec(a){const r=RECS.find(x=>x.uid===VIEW.r);if(!r){go({v:'home'}
   for(const c of RECS.filter(c=>c.parent===r.uid)){c.parent='';c.linkId='';c.updatedAt=nowIso();await put('records',c.uid,c)}await del('records',r.uid);await refresh();toast('Dossier supprimé');go({v:'list',p:p.id},{force:true})};
  a.querySelectorAll('[data-ns]').forEach(b=>b.onclick=()=>go({v:'form',p:p.id,kind:'evt',stage:b.dataset.ns,r:r.uid}));
  a.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const e=EVTS.find(x=>x.uid===b.dataset.e);go({v:'form',p:p.id,kind:'evt',stage:e.stage,r:r.uid,e:e.uid})});
+ a.querySelectorAll('[data-listing]').forEach(b=>b.onclick=()=>go({v:'listing',r:b.dataset.listing}));a.querySelectorAll('[data-fu]').forEach(b=>b.onclick=()=>go({v:'followup',r:b.dataset.fu}));
  a.querySelectorAll('[data-nk]').forEach(b=>b.onclick=()=>{const l=links().find(x=>x.id===b.dataset.nk);go({v:'form',p:l.child,kind:'tei',parent:r.uid,linkId:l.id})});
  a.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>go({v:'rec',r:b.dataset.r}));
  drawPhotos($('#ph'),r.photos||[],async id=>{r.photos=r.photos.filter(x=>x!==id);r.updatedAt=nowIso();await put('records',r.uid,r);await del('photos',id);await refresh();render()})}
@@ -362,7 +367,8 @@ async function drawPhotos(el,ids,onDel){if(!el)return;if(!ids.length){el.innerHT
 let PENDING_PHOTOS=[];
 function mergeOcr(o,out){const nv={...(o.ocrVals||{}),...PENDING_OCR.vals};const nq=[...(o.ocrQc||[]).filter(q=>!(q.f in PENDING_OCR.vals)),...PENDING_OCR.qc];
  o.ocrVals=Object.fromEntries(Object.entries(nv).filter(([k,v])=>(out[k]||'')===v));o.ocrQc=nq.filter(q=>!q.f||(q.f in o.ocrVals));o.review=false;if(PENDING_PHOTOS.length&&!o.src)o.src='saisie+scan'}
-function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.r?RECS.find(x=>x.uid===VIEW.r):null;
+function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';let r=VIEW.r?RECS.find(x=>x.uid===VIEW.r):null;
+ if(!r&&p.ev)r={uid:uid(),enrollment:uid(),program:p.id,attrs:{},enrolledAt:today(),ou:S.ou,createdAt:nowIso(),updatedAt:nowIso(),agent:S.agent,parent:'',linkId:'',photos:[],single:true,_new:true};
  const st=isT?null:p.s.find(s=>s.id===VIEW.stage);const ev=VIEW.e?EVTS.find(x=>x.uid===VIEW.e):null;
  const parent=VIEW.parent?RECS.find(x=>x.uid===VIEW.parent):null;const lk=VIEW.linkId?links().find(l=>l.id===VIEW.linkId):null;
  const dkey='draft:'+[VIEW.p,VIEW.kind,VIEW.stage||'',VIEW.r||'',VIEW.e||'',VIEW.parent||''].join(':');
@@ -413,10 +419,10 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
  apply();
  get('kv',dkey).then(dr=>{if(!dr||!dr.vals||!Object.keys(dr.vals).length)return;$('#draftZ').innerHTML=`<div class="banner warn">Brouillon non enregistré du ${esc(new Date(dr.at).toLocaleString('fr-FR'))}. <button class="btn s" id="drUse" type="button">Reprendre</button> <button class="btn s" id="drDel" type="button">Ignorer</button></div>`;
   $('#drUse').onclick=()=>{for(const f of fields)setField(f,pre,dr.vals[f.id]||'');if(dr.ou)$('#ouSel').value=dr.ou;if(dr.dt)$('#dt').value=dr.dt;$('#draftZ').innerHTML='';DIRTY=true;apply()};$('#drDel').onclick=()=>{del('kv',dkey);$('#draftZ').innerHTML=''}}).catch(()=>{});
- $('#back').onclick=()=>VIEW.r?go({v:'rec',r:VIEW.r}):parent?go({v:'rec',r:parent.uid}):go({v:'list',p:p.id});
+ $('#back').onclick=()=>p.ev?go({v:'list',p:p.id}):VIEW.r?go({v:'rec',r:VIEW.r}):parent?go({v:'rec',r:parent.uid}):go({v:'list',p:p.id});
  const exist=(isT?r?.photos:ev?.photos)||[];drawPhotos($('#ph'),exist);
  $('#scan').onchange=$('#scan2').onchange=e=>{const fl=e.target.files[0];e.target.value='';if(fl){DIRTY=true;scanSheet(fl,fields.filter(f=>!RU||!RU.hide.has(f.id)),pre,()=>apply(),p.id+':'+(isT?'':st.id))}};
- if($('#delE'))$('#delE').onclick=async()=>{if(!await confirmBox('Supprimer cet événement et ses photos de cet appareil ?','Supprimer'))return;for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);await refresh();go({v:'rec',r:r.uid},{force:true})};
+ if($('#delE'))$('#delE').onclick=async()=>{if(!await confirmBox('Supprimer cet événement et ses photos de cet appareil ?','Supprimer'))return;for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);if(p.ev)await del('records',r.uid);await refresh();p.ev?go({v:'list',p:p.id},{force:true}):go({v:'rec',r:r.uid},{force:true})};
  $('#frm').onsubmit=async e=>{e.preventDefault();apply();a.querySelectorAll('.verr').forEach(x=>x.remove());let bad=null;const out={};const futOk=new Set(info.fut||[]);
   const mark=(f,msg)=>{const host=a.querySelector(`.fld[data-fid="${f.id}"]`);if(host){host.querySelector('.rmsg').insertAdjacentHTML('afterbegin',`<div class="err verr">${esc(msg)}</div>`);host.closest('.sec')?.classList.remove('closed')}bad=bad||host};
   for(const f of fields){if(RU.hide.has(f.id))continue;const v=readField(f,pre);const er=validate(f,v,{futOk});if(v&&!er)out[f.id]=v;
@@ -425,6 +431,7 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
   const ou=$('#ouSel').value,dt=$('#dt').value;
   if(!ou||!dt){$('#msg').textContent='Choisir l’unité d’organisation et la date.';($('#ouSel').value?$('#dt'):$('#ouSel')).focus();return}
   if(isT&&dt>today()&&!info.fe){$('#msg').textContent='Date d’inscription dans le futur.';return}
+  if(p.ev)r.enrolledAt=dt;
   if(!isT&&dt<r.enrolledAt){$('#msg').textContent='Date de l’événement antérieure à l’inscription.';return}
   if(isT){for(const f of fields.filter(f=>f.uniq&&out[f.id])){const dup=RECS.find(x=>x.uid!==r?.uid&&x.program===p.id&&x.attrs[f.id]===out[f.id]);if(dup)mark(f,'Valeur déjà utilisée par : '+recTitle(dup))}}
   if(bad){bad.scrollIntoView({block:'center'});$('#msg').textContent='Corriger les points signalés.';return}
@@ -434,7 +441,7 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
   const photoIds=[];for(const ph of PENDING_PHOTOS){const id=uid();await put('photos',id,{...ph,id,at:nowIso()});photoIds.push(id)}
   const t=nowIso();
   try{if(isT){const rec=r?{...r}:{uid:uid(),enrollment:uid(),program:p.id,createdAt:t,agent:S.agent,parent:parent?.uid||'',linkId:lk?.id||'',photos:[]};Object.assign(rec,{attrs:out,ou,enrolledAt:dt,updatedAt:t,photos:[...(rec.photos||[]),...photoIds]});mergeOcr(rec,out);rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Dossier enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:rec.uid},{force:true})}
-  else{const evt=ev?{...ev}:{uid:uid(),tei:r.uid,program:p.id,stage:st.id,createdAt:t,agent:S.agent,photos:[]};Object.assign(evt,{values:out,ou,date:dt,updatedAt:t,photos:[...(evt.photos||[]),...photoIds]});mergeOcr(evt,out);evt.qc=qcRun('evt',evt,r);await put('events',evt.uid,evt);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Événement enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:r.uid},{force:true})}}
+  else{if(p.ev){const rr={...r,enrolledAt:dt,ou,updatedAt:t};delete rr._new;await put('records',rr.uid,rr)}const evt=ev?{...ev}:{uid:uid(),tei:r.uid,program:p.id,stage:st.id,createdAt:t,agent:S.agent,photos:[]};Object.assign(evt,{values:out,ou,date:dt,updatedAt:t,photos:[...(evt.photos||[]),...photoIds]});mergeOcr(evt,out);evt.qc=qcRun('evt',evt,r);await put('events',evt.uid,evt);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast((p.ev?'Fiche enregistrée':'Événement enregistré')+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));p.ev?go({v:'list',p:p.id},{force:true}):go({v:'rec',r:r.uid},{force:true})}}
   catch(er){$('#msg').textContent='Échec de l’enregistrement : '+(er.message||er)+'. Exportez vos données et libérez de l’espace.'}}}
 
 /* ================= scan + OCR ================= */
@@ -470,8 +477,8 @@ const kwOf=label=>norm(cleanLabel(label)).split(' ').filter(w=>w.length>=4&&!STO
 let TPLS=null;
 function templates(){if(TPLS)return TPLS;TPLS=[];
  for(const p of CFG.p){const pk=kwOf(p.n.replace(/^MVE\s*-\s*/i,''));
-  TPLS.push({key:p.id+':',pid:p.id,sid:'',label:p.short+' · Inscription',title:pk,own:pk,fields:p.a.map(a=>ATT[a[0]])});
-  for(const s of p.s){const sk=kwOf(s.n).filter(w=>!pk.includes(w));TPLS.push({key:p.id+':'+s.id,pid:p.id,sid:s.id,label:p.short+' · '+s.n,title:sk.length?sk:kwOf(s.n),own:pk,fields:s.d.map(d=>DE[d[0]])})}}
+  if(!p.ev)TPLS.push({key:p.id+':',pid:p.id,sid:'',label:p.short+' · Inscription',title:pk,own:pk,fields:p.a.map(a=>ATT[a[0]])});
+  for(const s of p.s){const sk=kwOf(s.n).filter(w=>!pk.includes(w));TPLS.push({key:p.id+':'+s.id,pid:p.id,sid:s.id,label:p.ev?p.short+' · Fiche':p.short+' · '+s.n,title:sk.length?sk:kwOf(s.n),own:pk,fields:s.d.map(d=>DE[d[0]])})}}
  return TPLS}
 function scoreTemplate(t,nl){const fs=t.fields.map(f=>({f,k:kwOf(f.n).filter(w=>!(t.sid&&t.own.includes(w)))})).filter(x=>x.k.length);const seen=new Set();let m=0;
  for(const {f,k} of fs){const key=k.join(' ');if(seen.has(key))continue;seen.add(key);if(nl.some(l=>k.filter(w=>l.includes(w)).length>=Math.ceil(k.length*.7)))m++}
@@ -507,7 +514,7 @@ function extract(lines,fields){const out=[];const used=new Set();const N=lines.m
 
 /* ---- contrôle qualité d'un dossier ou d'un événement ---- */
 const QLV={OK:'OK',WARN:'À vérifier',ERR:'Erreur'};
-function qcRun(kind,obj,rec){const iss=[];const p=PROG[obj.program];if(!p)return iss;
+function qcRun(kind,obj,rec){const iss=[];const p=PROG[obj.program];if(!p)return iss;if(kind==='tei'&&p.ev)return iss;
  const fields=kind==='tei'?p.a.map(a=>ATT[a[0]]):(p.s.find(s=>s.id===obj.stage)?.d||[]).map(d=>DE[d[0]]);
  const vals=kind==='tei'?obj.attrs:obj.values;
  const ctx=kind==='tei'?{pid:p.id,stage:'',attrs:obj.attrs,values:null,enrollDate:obj.enrolledAt,enrollId:obj.enrollment,others:EVTS.filter(e=>e.tei===obj.uid)}
@@ -595,7 +602,7 @@ const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
     const ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])]);
     const attrs={},values={},ocrVals={},aQc=[],eQc=[];for(const s of ex){if(!s.val&&!s.issues.length)continue;const isA=!!ATT[s.f.id]&&p.a.some(a=>a[0]===s.f.id);if(s.val){(isA?attrs:values)[s.f.id]=s.val;ocrVals[s.f.id]=s.val}(isA?aQc:eQc).push(...s.issues)}
     const phId=uid();await put('photos',phId,{id:phId,blob,text:R.text,conf:R.conf,tpl:t.label,at:nowIso()});const now=nowIso();
-    const rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
+    const rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,single:!!p.ev,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
     rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);row.rec=rec;
     if(st){const ev={uid:uid(),tei:rec.uid,program:p.id,stage:st.id,createdAt:now,updatedAt:now,agent:S.agent,ou,date:dt,values,photos:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>values[k])),ocrQc:eQc};ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev);EVTS.push(ev);row.ev=ev}
 row.iss=[...rec.qc,...(row.ev?.qc||[])];row.status='ok'}
@@ -674,11 +681,11 @@ async function exportExcel(rc,ev,mode,fname){if(!window.ExcelJS){toast('Module E
  for(const pid of [...new Set(rc.map(r=>r.program))]){const p=PROG[pid];const rs=rc.filter(r=>r.program===pid);
   const meta=['_uid','_enrollment','_parent_uid','_lien','Unité d’organisation','_ou_uid','Date d’inscription','Saisi le','Modifié le','_cree_iso','_modifie_iso','Agent','Origine','Fiches scannées'];
   const rows=rs.map(r=>{const iss=qcRun('tei',r);return {who:recTitle(r),iss,meta:[r.uid,r.enrollment,r.parent||'',r.linkId?(links().find(l=>l.id===r.linkId)?.label||''):'',ouName(r.ou),r.ou,r.enrolledAt,new Date(r.createdAt).toLocaleString('fr-FR'),new Date(r.updatedAt).toLocaleString('fr-FR'),r.createdAt,r.updatedAt,r.agent||'',r.src==='scan'?'Scan OCR':'Saisie',(r.photos||[]).length],vals:p.a.map(a=>cellVal(ATT[a[0]],r.attrs[a[0]],mode))}});
-  addSheet(wb,sheetName(p.short+' - Inscriptions',used),meta,p.a.map(a=>({h:cleanLabel(a[1]),fid:a[0]})),rows,summary,dict,p.n);
+  if(!p.ev)addSheet(wb,sheetName(p.short+' - Inscriptions',used),meta,p.a.map(a=>({h:cleanLabel(a[1]),fid:a[0]})),rows,summary,dict,p.n);
   for(const s of p.s){const es=ev.filter(e=>e.stage===s.id);if(!es.length)continue;
    const m2=['_uid','_tei_uid','Dossier','Unité d’organisation','_ou_uid','Date de l’événement','Saisi le','_cree_iso','_modifie_iso','Agent','Origine'];
    const r2=es.map(e=>{const r=RECS.find(x=>x.uid===e.tei);const iss=qcRun('evt',e,r);return {who:r?recTitle(r):'',iss,meta:[e.uid,e.tei,r?recTitle(r):'',ouName(e.ou),e.ou,e.date,new Date(e.createdAt).toLocaleString('fr-FR'),e.createdAt,e.updatedAt,e.agent||'',e.src==='scan'?'Scan OCR':'Saisie'],vals:s.d.map(d=>cellVal(DE[d[0]],e.values[d[0]],mode))}});
-   addSheet(wb,sheetName(({SSLpOM0r1U7:'Naiss',wyLS271t8Id:'Contacts',bPjiA2vJKeW:'VAD',wDFB7FFlYQM:'Cas MVE'}[p.id]||p.short.slice(0,10))+' - '+s.n,used),m2,s.d.map(d=>({h:cleanLabel(d[1]),fid:d[0]})),r2,summary,dict,p.n+' / '+s.n+' ['+s.id+']')}}
+   addSheet(wb,sheetName(({u5sPMHtWkoe:'Accident',SSLpOM0r1U7:'Naiss',wyLS271t8Id:'Contacts',bPjiA2vJKeW:'VAD',wDFB7FFlYQM:'Cas MVE'}[p.id]||p.short.slice(0,10))+' - '+s.n,used),m2,s.d.map(d=>({h:cleanLabel(d[1]),fid:d[0]})),r2,summary,dict,p.n+' / '+s.n+' ['+s.id+']')}}
  const sq=wb.addWorksheet(sheetName('Synthèse qualité',used),{views:[{state:'frozen',ySplit:1}]});sq.addRow(['Feuille','Ligne','Dossier','Champ','Cellule','Niveau','Anomalie','Détail']);summary.forEach(r=>sq.addRow(r));
  sq.getRow(1).eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=FILL(C_HEAD)});[24,8,28,34,9,11,24,60].forEach((w,i)=>sq.getColumn(i+1).width=w);sq.autoFilter={from:'A1',to:'H1'};
  if(summary.length)sq.addConditionalFormatting({ref:`A2:H${summary.length+1}`,rules:[{type:'expression',priority:1,formulae:['$F2="Erreur"'],style:{fill:FILL(C_ERR)}},{type:'expression',priority:2,formulae:['$F2="À vérifier"'],style:{fill:FILL(C_WARN)}}]});
@@ -715,9 +722,10 @@ async function importXlsx(file){if(!window.XLSX)throw new Error('module Excel no
     const changed=!o||!same(o.values,vals)||o.ou!==row._ou_uid||o.date!==row['Date de l’événement']||(status==='OK'&&(o.review||(o.ocrQc||[]).length));
     if(!changed){skip++;continue}if(o&&fileUpd&&o.updatedAt>fileUpd){conf++;continue}
     const evt={...(o||{}),uid:row._uid,tei:row._tei_uid,program:st.prog,stage:st.id,ou:row._ou_uid,date:row['Date de l’événement'],createdAt:iso(row,'_cree_iso')||o?.createdAt||nowIso(),updatedAt:nowIso(),agent:row.Agent||o?.agent||'',values:vals,photos:o?.photos||[],...keepOcr(o,row,sh,vals)};
+    if(PROG[st.prog].ev&&!RECS.find(x=>x.uid===evt.tei)){const rr={uid:evt.tei,enrollment:uid(),program:st.prog,attrs:{},enrolledAt:evt.date,ou:evt.ou,createdAt:evt.createdAt,updatedAt:nowIso(),agent:evt.agent,parent:'',linkId:'',photos:[],single:true};await put('records',rr.uid,rr);RECS.push(rr)}
     evt.qc=qcRun('evt',evt,RECS.find(x=>x.uid===evt.tei));await put('events',evt.uid,evt);const k=EVTS.findIndex(x=>x.uid===evt.uid);if(k>=0)EVTS[k]=evt;else EVTS.push(evt);ne++}}}
  await refresh();return `${nr} dossier(s) et ${ne} événement(s) importés ou corrigés, ${skip} ligne(s) sans changement${conf?`, ${conf} ligne(s) ignorée(s) car modifiées depuis sur cet appareil`:''}.`}
-function dhis2Payload(rc,ev){const dt=s=>/T/.test(s)?s:s+'T00:00:00.000';return {trackedEntities:rc.map(r=>({trackedEntity:r.uid,trackedEntityType:TET[r.program],orgUnit:r.ou,attributes:Object.entries(r.attrs).map(([attribute,value])=>({attribute,value})),
+function dhis2Payload(rc,ev){const dt=s=>/T/.test(s)?s:s+'T00:00:00.000';const single=rc.filter(r=>PROG[r.program]?.ev);rc=rc.filter(r=>!PROG[r.program]?.ev);return {events:ev.filter(e=>single.some(r=>r.uid===e.tei)).map(e=>({event:e.uid,program:e.program,programStage:e.stage,orgUnit:e.ou,occurredAt:dt(e.date),status:'COMPLETED',dataValues:Object.entries(e.values).map(([dataElement,value])=>({dataElement,value}))})),trackedEntities:rc.map(r=>({trackedEntity:r.uid,trackedEntityType:TET[r.program],orgUnit:r.ou,attributes:Object.entries(r.attrs).map(([attribute,value])=>({attribute,value})),
   enrollments:[{enrollment:r.enrollment,program:r.program,orgUnit:r.ou,enrolledAt:dt(r.enrolledAt),occurredAt:dt(r.enrolledAt),status:'ACTIVE',events:ev.filter(e=>e.tei===r.uid).map(e=>({event:e.uid,programStage:e.stage,orgUnit:e.ou,occurredAt:dt(e.date),status:'COMPLETED',completedAt:dt(e.updatedAt.slice(0,10)),dataValues:Object.entries(e.values).map(([dataElement,value])=>({dataElement,value}))}))}]})),
   relationships:rc.filter(r=>r.parent&&rc.some(x=>x.uid===r.parent)).map(r=>{const l=links().find(x=>x.id===r.linkId);return l&&l.rel?{relationshipType:l.rel,from:{trackedEntity:{trackedEntity:r.parent}},to:{trackedEntity:{trackedEntity:r.uid}}}:null}).filter(Boolean)}}
 
@@ -732,6 +740,100 @@ let LOCKED=false,hiddenAt=0;
 function lock(){if(!S.pinHash||LOCKED)return;LOCKED=true;const l=$('#lock');l.hidden=false;$('#pin').value='';$('#pinE').textContent='';setTimeout(()=>$('#pin').focus(),50)}
 $('#pinF').onsubmit=async e=>{e.preventDefault();if(await sha($('#pin').value)===S.pinHash){LOCKED=false;$('#lock').hidden=true}else{$('#pinE').textContent='Code incorrect';$('#pin').value=''}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>5*60e3)lock()});
+
+/* ================= guide des fiches papier ================= */
+const CAS='wDFB7FFlYQM',CON='wyLS271t8Id',VAD='bPjiA2vJKeW',NAI='SSLpOM0r1U7',ACC='u5sPMHtWkoe';
+const GUIDE=[
+ {g:'Alerte et cas MVE',f:'Fiche de notification d’alerte',st:'in',w:'Alerte-Cas MVE › Nouveau dossier (identité, source, date de notification), puis étape « Notification de l’alerte » (motif, investigation, conclusion).',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Fiche d’investigation de cas (fièvre hémorragique virale)',st:'part',w:'Dans le dossier du cas › étape « Investigation de la fièvre hémorragique virale ». L’étape s’ouvre quand la conclusion de l’alerte est « Validée ».',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Fiche de listage des contacts',st:'part',w:'Dans le dossier du cas › « Fiche de listage des contacts » : saisie en tableau, une ligne par contact. Chaque ligne crée un dossier Contacts MVE lié au cas (n° EPID et nom du cas recopiés).',go:{v:'listing'}},
+ {g:'Alerte et cas MVE',f:'Fiche de prélèvement / demande d’analyse',st:'part',w:'Dans le dossier du cas › étape « Prélèvements biologiques pour le laboratoire » (une par prélèvement).',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Fiche de résultat de laboratoire',st:'part',w:'Dans le dossier du cas › étape « Résultat laboratoire ».',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Fiche de prise en charge (CTE)',st:'part',w:'Dans le dossier du cas › étape « Prise en charge ».',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Fiche de sortie / statut final du patient',st:'part',w:'Dans le dossier du cas › étape « Statut final du patient ».',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Fiche PCI, EDS, décontamination, investigation PPL',st:'part',w:'Dans le dossier du cas › étape « Prévention et contrôle des infections ».',go:{v:'list',p:CAS}},
+ {g:'Alerte et cas MVE',f:'Localisation du cas confirmé',st:'part',w:'Dans le dossier du cas › étape « Localisation du cas confirmé ».',go:{v:'list',p:CAS}},
+ {g:'Contacts',f:'Fiche d’identification d’un contact',st:'in',w:'Contacts MVE › Nouveau dossier, ou depuis le dossier du cas › « Contacts du cas » › Ajouter (recommandé : le lien au cas est fait).',go:{v:'list',p:CON}},
+ {g:'Contacts',f:'Fiche de suivi journalier des contacts (21 jours)',st:'part',w:'Un contact : son dossier › étape « Suivi journalier ». Plusieurs contacts à la fois : « Suivi du jour en tableau » (par cas ou par aire de santé).',go:{v:'followup'}},
+ {g:'Visite à domicile',f:'Fiche de visite à domicile (ménage)',st:'in',w:'Visite domicile › Nouveau dossier (le ménage), puis étape « Information sur le ménage » à chaque visite.',go:{v:'list',p:VAD}},
+ {g:'Visite à domicile',f:'Alerte relevée pendant la visite',st:'part',w:'Dans le dossier du ménage › étape « Alerte ». Si l’alerte devient un cas : « Alertes / cas notifiés dans ce ménage » › Ajouter.',go:{v:'list',p:VAD}},
+ {g:'Naissance et vaccination',f:'Fiche d’enregistrement de naissance',st:'in',w:'Naissance-Vaccination › Nouveau dossier, puis étape « Détails de la naissance ».',go:{v:'list',p:NAI}},
+ {g:'Naissance et vaccination',f:'Procuration / déclaration de naissance',st:'part',w:'Dans le dossier de l’enfant › étape « Procuration » (déclarant, père, mère, retrait de l’acte).',go:{v:'list',p:NAI}},
+ {g:'Naissance et vaccination',f:'Carte ou registre de vaccination de routine',st:'part',w:'Dans le dossier de l’enfant › étape « Vaccination » (une par séance).',go:{v:'list',p:NAI}},
+ {g:'Santé et sécurité au travail',f:'Fiche d’investigation d’accident de travail et maladie professionnelle',st:'in',w:'Accident de travail › Nouvelle fiche (fiche simple, sans dossier de personne).',go:{v:'list',p:ACC}},
+ {g:'Absentes ou hors outil',f:'Fiche synthèse des mouvements aux points d’entrée (PoE)',st:'none',w:'Existe dans DHIS2 mais sans aucun champ paramétré et non assignée à la ZS : impossible à saisir tant que l’administrateur ne l’a pas configurée. Une alerte venue d’un PoE se saisit, elle, dans la notification d’alerte (source « PoE/PoC »).'},
+ {g:'Absentes ou hors outil',f:'Rapports hebdomadaires agrégés MVE (surveillance, laboratoire, PCI-EDS, points d’entrée, suivi des guéris, logistique, stocks, coordination, santé mentale, PEAHS-VBG, nutrition, sécurité, suivi-évaluation, population cible) et MPOX agrégé',st:'out',w:'Formulaires agrégés (totaux par semaine ou par mois), pas des fiches individuelles : ils se saisissent dans DHIS2, module « Saisie de données ».'}];
+const GST={in:['Formulaire de l’outil','o'],part:['Dans un autre formulaire','w'],none:['Absente','e'],out:['Hors outil','e']};
+function vGuide(a){const noOu=pid=>LOGIC&&!progOus(pid);
+ a.innerHTML=`<h2 style="font-size:26px;margin-bottom:6px">Quelle fiche ouvrir ?</h2><p class="mut small" style="margin-top:0">Retrouvez une fiche papier : où la saisir dans l'outil, ou pourquoi elle n'y est pas.</p>
+ <input class="i" id="gq" placeholder="Nom de la fiche papier : listage, suivi, labo, naissance…" style="margin-bottom:12px"><div id="gL"></div>`;
+ const draw=q=>{q=norm(q);const rows=GUIDE.filter(x=>!q||norm(x.f+' '+x.w+' '+x.g).includes(q));const groups=[...new Set(rows.map(x=>x.g))];
+  $('#gL').innerHTML=groups.map(g=>`<div class="card"><h3 style="font-size:17px;margin-bottom:8px">${esc(g)}</h3><div class="list">${rows.filter(x=>x.g===g).map((x,i)=>{const k=GUIDE.indexOf(x);const pid=x.go&&x.go.p;return `<div class="it" style="cursor:default;align-items:flex-start;flex-wrap:wrap"><span style="flex:1 1 260px"><b>${esc(x.f)}</b> <span class="qb ${GST[x.st][1]}">${GST[x.st][0]}</span>${pid&&noOu(pid)?' <span class="warnTag">programme non assigné à la ZS dans DHIS2</span>':''}<br><span class="m">${esc(x.w)}</span></span>${x.go?`<button class="btn s p" data-g="${k}">Ouvrir</button>`:''}</div>`}).join('')}</div></div>`).join('')||'<p class="mut">Aucune fiche ne correspond.</p>';
+  $('#gL').querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>go(GUIDE[+b.dataset.g].go))};
+ draw('');$('#gq').oninput=e=>draw(e.target.value)}
+
+/* ================= cellules de tableau ================= */
+function cellHtml(f,name,v=''){const id=name;if(f.os){const o=optPairs(f.os);return `<select class="i c" data-c="${id}"><option value="">—</option>${o.map(([c,n])=>`<option value="${esc(c)}" ${v===c?'selected':''}>${esc(n)}</option>`).join('')}</select>`}
+ const t={DATE:'date',AGE:'date',INTEGER_ZERO_OR_POSITIVE:'number',INTEGER_POSITIVE:'number',INTEGER:'number',NUMBER:'number',PHONE_NUMBER:'tel'}[f.vt]||'text';
+ if(f.vt==='BOOLEAN')return `<select class="i c" data-c="${id}"><option value="">—</option><option value="true" ${v==='true'?'selected':''}>Oui</option><option value="false" ${v==='false'?'selected':''}>Non</option></select>`;
+ if(f.vt==='TRUE_ONLY')return `<input type="checkbox" data-c="${id}" ${v==='true'?'checked':''} style="width:22px;height:22px">`;
+ return `<input class="i c" type="${t}" data-c="${id}" value="${esc(v)}" ${t==='date'?'max="'+today()+'"':''} ${t==='number'?'inputmode="numeric" min="0"':''}>`}
+const cellVal2=(el,f)=>!el?'':el.type==='checkbox'?(el.checked?'true':''):String(el.value||'').trim();
+function caseOptions(sel){const cs=RECS.filter(r=>r.program===CAS).sort((x,y)=>y.updatedAt.localeCompare(x.updatedAt));return `<option value="">— Choisir le cas —</option>${cs.map(c=>`<option value="${c.uid}" ${sel===c.uid?'selected':''}>${esc(recTitle(c))} (${esc(ouName(c.ou))})</option>`).join('')}`}
+
+/* ================= fiche de listage des contacts ================= */
+const LIST_COLS=['luaR4AtJPBC','ANjgCylgyBb','a4OXn5u2eJy','doL36yFlRUG','rFE7EHPn5S8','HVRjyIknBzc','wmhOOHWkk0l','MDYb4IIopc6','WjYvI3l1i1r','cOmBHhCeBOA','pZdBAvSrCDl','nRK12xQqtxf'];
+function vListing(a){const cas=VIEW.r?RECS.find(x=>x.uid===VIEW.r):null;const cols=LIST_COLS.map(id=>ATT[id]).filter(Boolean);const allowed=progOus(CON);
+ a.innerHTML=`<div class="row" style="margin-bottom:12px"><button class="btn s" id="back">← ${cas?'Dossier du cas':'Contacts MVE'}</button></div><h2 style="font-size:26px;margin-bottom:6px">Fiche de listage des contacts</h2><p class="mut small" style="margin-top:0">Recopiez la fiche papier ligne par ligne. Chaque ligne remplie devient un dossier « Contacts MVE » lié au cas ; le n° EPID et le nom du cas sont repris automatiquement.</p>
+ <div class="card"><div class="grid"><label class="f"><span class="l">Cas source <span class="req">*</span></span><select class="i" id="lc">${caseOptions(cas?.uid)}</select></label>
+ <label class="f"><span class="l">Unité d'organisation <span class="req">*</span></span>${ouSelect('lou',cas?.ou||S.ou,allowed)}</label>
+ <label class="f"><span class="l">Date de remplissage</span><input class="i" type="date" id="ld" value="${today()}" max="${today()}"></label>
+ <label class="f"><span class="l">Contacts notifiés par</span>${cellHtml(ATT.h0U3OJRhR3Z,'lnp')}</label>
+ <label class="f"><span class="l">Fiche remplie par</span><input class="i" id="lby" value="${esc(S.agent)}"></label></div><div id="lcInfo" class="small mut"></div></div>
+ <div class="scroll card" style="padding:0"><table class="t grid2"><thead><tr><th>#</th>${cols.map(f=>`<th>${esc(cleanLabel(f.n).replace(/^FS-?/,''))}${f.req?' <span class="req">*</span>':''}</th>`).join('')}<th></th></tr></thead><tbody id="lb"></tbody></table></div>
+ <div class="sticky"><button class="btn s" id="lAdd" type="button">+ 5 lignes</button><button class="btn p" id="lSave" type="button">Enregistrer les contacts</button><span class="small" id="lMsg" style="align-self:center"></span></div><div id="lRes"></div>`;
+ let n=0;const addRows=k=>{const tb=$('#lb');for(let i=0;i<k;i++){n++;const tr=document.createElement('tr');tr.dataset.row=n;tr.innerHTML=`<td class="mut">${n}</td>${cols.map(f=>`<td>${cellHtml(f,f.id)}</td>`).join('')}<td><button class="btn s" type="button" data-x title="Vider la ligne">×</button></td>`;tb.appendChild(tr);tr.querySelector('[data-x]').onclick=()=>{tr.querySelectorAll('[data-c]').forEach(c=>c.type==='checkbox'?c.checked=false:c.value='');tr.classList.remove('bad')}}};
+ addRows(8);$('#lAdd').onclick=()=>addRows(5);
+ const info=()=>{const c=RECS.find(x=>x.uid===$('#lc').value);$('#lcInfo').textContent=c?`N° EPID : ${c.attrs.tBvV2SfZxOf||'non renseigné'} · ${RECS.filter(x=>x.parent===c.uid&&x.linkId==='L1').length} contact(s) déjà listé(s) pour ce cas.`:'Choisissez le cas source. S’il n’existe pas encore, créez d’abord son dossier dans Alerte-Cas MVE.';if(c&&!$('#lou').value)$('#lou').value=c.ou};info();$('#lc').onchange=info;
+ a.addEventListener('input',()=>{DIRTY=true});
+ $('#back').onclick=()=>cas?go({v:'rec',r:cas.uid}):go({v:'list',p:CON});
+ $('#lSave').onclick=async()=>{const c=RECS.find(x=>x.uid===$('#lc').value);const ou=$('#lou').value;if(!c||!ou){$('#lMsg').textContent='Choisir le cas source et l’unité.';return}
+  const lk=links().find(l=>l.id==='L1')||DEFAULT_LINKS[0];let ok=0,ko=0;const made=[];
+  for(const tr of [...$('#lb').children]){const vals={};for(const f of cols){const v=cellVal2(tr.querySelector(`[data-c="${f.id}"]`),f);if(v)vals[f.id]=v}
+   tr.querySelectorAll('.cbad').forEach(x=>x.classList.remove('cbad'));tr.title='';if(!Object.keys(vals).length||tr.classList.contains('done'))continue;
+   const errs=[];for(const f of cols){const el=tr.querySelector(`[data-c="${f.id}"]`);const v=vals[f.id]||'';const e=!v&&f.req?'obligatoire':v?validate(f,v,{}):'';if(e){errs.push(cleanLabel(f.n)+' : '+e);el.classList.add('cbad')}}
+   if(errs.length){tr.classList.add('bad');tr.title=errs.join('\n');ko++;continue}
+   const attrs={...vals};for(const [pa,ca] of lk.map)if(c.attrs[pa]&&!attrs[ca])attrs[ca]=c.attrs[pa];const np=$('[data-c="lnp"]').value;if(np)attrs.h0U3OJRhR3Z=np;if($('#lby').value.trim())attrs.JTaiXZsHe1Q=$('#lby').value.trim();attrs.kJwITuTSdmQ=$('#ld').value;
+   const t=nowIso();const rec={uid:uid(),enrollment:uid(),program:CON,createdAt:t,updatedAt:t,agent:S.agent,parent:c.uid,linkId:lk.id,ou,enrolledAt:$('#ld').value||today(),attrs,photos:[],src:'listage'};
+   rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);made.push(rec);ok++;tr.classList.remove('bad');tr.classList.add('done');tr.querySelectorAll('[data-c],button').forEach(x=>x.disabled=true)}
+  await refresh();DIRTY=ko>0;$('#lMsg').innerHTML=`<span style="color:var(--ok)">${ok} contact(s) enregistré(s)</span>${ko?` · <span class="err">${ko} ligne(s) à corriger (cases en rouge, survolez la ligne pour le détail)</span>`:''}`;
+  const withQ=made.filter(r=>qcLevel(r.qc)!==QLV.OK);$('#lRes').innerHTML=withQ.length?`<div class="card"><b>Contrôle qualité des contacts enregistrés</b><ul class="small">${withQ.map(r=>`<li>${esc(recTitle(r))} : ${r.qc.map(q=>esc(qcText(q))).join(' ; ')}</li>`).join('')}</ul></div>`:''}}
+
+/* ================= suivi du jour en tableau ================= */
+function vFollowup(a){const cas=VIEW.r?RECS.find(x=>x.uid===VIEW.r):null;const ST='YIebrtM7xO2';
+ a.innerHTML=`<div class="row" style="margin-bottom:12px"><button class="btn s" id="back">← ${cas?'Dossier du cas':'Contacts MVE'}</button></div><h2 style="font-size:26px;margin-bottom:6px">Suivi du jour des contacts</h2><p class="mut small" style="margin-top:0">Reprend la fiche papier de suivi : une ligne par contact encore suivi (21 jours après le dernier contact). Seules les lignes où « Vu ? » est renseigné sont enregistrées.</p>
+ <div class="card"><div class="grid"><label class="f"><span class="l">Date du suivi</span><input class="i" type="date" id="fd" value="${today()}" max="${today()}"></label>
+ <label class="f"><span class="l">Contacts du cas</span><select class="i" id="fc"><option value="">Tous les cas</option>${caseOptions(cas?.uid).replace('<option value="">— Choisir le cas —</option>','')}</select></label>
+ <label class="f"><span class="l">Aire de santé</span>${ouSelect('fou','',progOus(CON))}</label>
+ <label class="f" style="align-self:end"><span class="chk"><label><input type="checkbox" id="fall">Inclure les contacts au-delà de 21 jours</label></span></label></div></div>
+ <div class="scroll card" style="padding:0"><table class="t grid2"><thead><tr><th>Contact</th><th>Jour</th><th>Vu ? *</th><th>Temp. °C</th><th>Symptômes</th><th>Raison si non vu</th><th>Dernier jour</th></tr></thead><tbody id="fb"></tbody></table></div>
+ <div class="sticky"><button class="btn p" id="fSave" type="button">Enregistrer le suivi du jour</button><span class="small" id="fMsg" style="align-self:center"></span></div>`;
+ const fV=DE.a9PXWLKqQQG,fS=DE.L0lvdD4XWzk,fR=DE.HLR2jTQTUJN;
+ const draw=()=>{const d=$('#fd').value,cid=$('#fc').value,ou=$('#fou').value,allD=$('#fall').checked;
+  const cs=RECS.filter(r=>r.program===CON&&(!cid||r.parent===cid)&&(!ou||r.ou===ou)).map(r=>{const ev=EVTS.filter(e=>e.tei===r.uid&&e.stage===ST);const j=r.attrs.rFE7EHPn5S8?D2.daysBetween(r.attrs.rFE7EHPn5S8,d):null;const ended=ev.some(e=>e.values.RLo66HizupL==='true'&&e.date<d)||ev.some(e=>e.values.xJ4Lfaz8i6R&&e.date<d);return {r,ev,j,ended,today:ev.find(e=>e.date===d)}}).filter(x=>allD||(!x.ended&&(x.j===null||x.j<=21)));
+  $('#fb').innerHTML=cs.length?cs.sort((x,y)=>(y.j??0)-(x.j??0)).map(x=>`<tr data-t="${x.r.uid}" class="${x.today?'done':''}"><td><b>${esc(x.r.attrs.luaR4AtJPBC||recTitle(x.r))}</b><br><span class="small mut">${esc(x.r.attrs.GK0zoBqrpAx?'cas : '+x.r.attrs.GK0zoBqrpAx:ouName(x.r.ou))}</span></td><td>${x.j===null?'?':'J'+x.j+(x.j>=21?' <span class="warnTag">fin</span>':'')}</td>
+   ${x.today?`<td colspan="5" class="small">Déjà saisi pour cette date : ${x.today.values.a9PXWLKqQQG==='true'?'vu':'non vu'}${x.today.values.HeM3XSBCGlD?', '+esc(x.today.values.HeM3XSBCGlD)+' °C':''}</td>`:`<td>${cellHtml(fV,'v')}</td><td><input class="i c" type="number" inputmode="numeric" min="30" max="45" data-c="t" style="width:80px"></td><td>${cellHtml(fS,'s')}</td><td>${cellHtml(fR,'r')}</td><td>${cellHtml({vt:'TRUE_ONLY'},'l',x.j!==null&&x.j>=21?'true':'')}</td>`}</tr>`).join(''):`<tr><td colspan="7" class="mut">Aucun contact en cours de suivi pour ce choix.</td></tr>`};
+ draw();['#fd','#fc','#fou','#fall'].forEach(k=>$(k).addEventListener('change',draw));a.addEventListener('input',()=>{DIRTY=true});
+ $('#back').onclick=()=>cas?go({v:'rec',r:cas.uid}):go({v:'list',p:CON});
+ $('#fSave').onclick=async()=>{const d=$('#fd').value;let ok=0,ko=0;
+  for(const tr of [...$('#fb').querySelectorAll('tr[data-t]:not(.done)')]){const g=k=>tr.querySelector(`[data-c="${k}"]`);const vu=g('v').value;tr.querySelectorAll('.cbad').forEach(x=>x.classList.remove('cbad'));if(!vu)continue;
+   const t=g('t').value.trim(),sy=g('s').value,ra=g('r').value,la=g('l').checked;const errs=[];
+   if(vu==='false'&&!ra){errs.push('raison obligatoire si le contact n’est pas vu');g('r').classList.add('cbad')}
+   if(t&&(+t<36||+t>42)){errs.push('température hors de 36 à 42 °C');g('t').classList.add('cbad')}
+   if(errs.length){tr.classList.add('bad');tr.title=errs.join('\n');ko++;continue}
+   const r=RECS.find(x=>x.uid===tr.dataset.t);const values={YErKiJ9fvXj:d,a9PXWLKqQQG:vu};if(vu==='true'){if(t)values.HeM3XSBCGlD=t;if(sy)values.L0lvdD4XWzk=sy}else values.HLR2jTQTUJN=ra;if(la)values.RLo66HizupL='true';
+   const now=nowIso();const ev={uid:uid(),tei:r.uid,program:CON,stage:ST,createdAt:now,updatedAt:now,agent:S.agent,ou:r.ou,date:d,values,photos:[],src:'suivi-tableau'};ev.qc=qcRun('evt',ev,r);await put('events',ev.uid,ev);EVTS.push(ev);ok++;tr.classList.remove('bad');tr.classList.add('done')}
+  await refresh();DIRTY=ko>0;$('#fMsg').innerHTML=`<span style="color:var(--ok)">${ok} suivi(s) enregistré(s)</span>${ko?` · <span class="err">${ko} ligne(s) à corriger</span>`:''}`;if(ok)setTimeout(draw,600)}}
 
 /* ================= paramètres ================= */
 function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x[0]}">${esc(cleanLabel(x[1]))}</option>`).join('');
@@ -761,6 +863,12 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
  $('#wipe').onclick=async()=>{if(!await confirmBox('Effacer définitivement tous les dossiers, événements, photos et brouillons de cet appareil ? Exportez avant si nécessaire.','Tout effacer'))return;for(const r of RECS)await del('records',r.uid);for(const e of EVTS)await del('events',e.uid);for(const p of await all('photos'))await del('photos',p.id);await refresh();toast('Données effacées');render()}}
 
 /* ================= réseau, mise à jour, démarrage ================= */
+/* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
+const APP_V='tracker-offline-v6';
+async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}
+ let newer=!!reg.waiting;const ctl=navigator.serviceWorker.controller;
+ if(!newer&&ctl){const v=await new Promise(res=>{const ch=new MessageChannel();ch.port1.onmessage=e=>res(e.data);try{ctl.postMessage({type:'version'},[ch.port2])}catch(e){res(null)}setTimeout(()=>res(null),2000)});newer=!!v&&v!==APP_V}
+ b.hidden=!newer}catch(e){b.hidden=true}}
 const net=()=>{const on=navigator.onLine;$('#net').classList.toggle('off',!on);$('#netT').textContent=on?'En ligne':'Hors ligne'};addEventListener('online',net);addEventListener('offline',net);net();
 (async()=>{await openDb();const saved=await loadState();if(S.pinHash)lock();
  try{const [c,o]=await Promise.all([fetch('config.json').then(r=>r.json()),fetch('ou.json').then(r=>r.json())]);OU=o;buildCfg(saved||c)}catch(e){if(saved)buildCfg(saved);else{$('#app').innerHTML='<div class="card err">Configuration introuvable. Ouvrez l’application une première fois avec du réseau.</div>';return}}
@@ -768,7 +876,10 @@ const net=()=>{const on=navigator.onLine;$('#net').classList.toggle('off',!on);$
  await refresh();try{history.replaceState({v:VIEW},'')}catch(e){}render();
  try{if(idb&&navigator.storage?.persist)navigator.storage.persist()}catch(e){}
  try{if('serviceWorker' in navigator&&!/claude/.test(location.hostname)){const reg=await navigator.serviceWorker.register('sw.js');const hadCtl=CTL0;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadCtl){const b=$('#upd');b.hidden=false}});reg.update().catch(()=>{})}}catch(e){}
+  navigator.serviceWorker.addEventListener('controllerchange',checkUpd);
+  reg.addEventListener('updatefound',()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(['installed','activated'].includes(w.state))checkUpd()})});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{}).finally(checkUpd)});setInterval(()=>reg.update().catch(()=>{}).finally(checkUpd),30*60e3);
+  reg.update().catch(()=>{}).finally(checkUpd)}}catch(e){}
  $('#upd').onclick=()=>{if(DIRTY){toast('Enregistrez d’abord le formulaire en cours');return}location.reload()};
  try{if(window.claude?.use){const d=await window.claude.use('downloads');if(d)DL=d}}catch(e){}})();
 }
