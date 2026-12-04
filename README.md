@@ -8,7 +8,7 @@ Application web progressive (PWA) de saisie hors ligne pour les programmes DHIS2
 - MVE : notification d'alerte et investigation de cas
 - MVE : investigation d'accident de travail et maladie professionnelle (fiche simple)
 
-La fiche de listage des contacts et le suivi journalier de plusieurs contacts se saisissent en tableau. L'écran « Quelle fiche ? » indique pour chaque fiche papier où la saisir, ou pourquoi elle n'est pas dans l'outil.
+La fiche de listage des contacts et le suivi journalier de plusieurs contacts se saisissent en tableau. Le suivi du jour propose une recherche (loupe) pour les longues listes et l'ajout d'une personne non listée, reliée au cas. L'onglet « Aide » contient le mode d'emploi complet, consultable hors ligne. L'écran « Quelle fiche ? » indique pour chaque fiche papier où la saisir, ou pourquoi elle n'est pas dans l'outil.
 
 Fonctions : application des règles de programme DHIS2 (champs masqués, obligatoires, calculés, contrôles de cohérence), saisie sans réseau (données stockées sur l'appareil), export Excel par période, export JSON Tracker DHIS2, import Excel entre appareils, scan des fiches papier avec OCR local (français) et reconnaissance du modèle de fiche, traitement en masse des fiches scannées, contrôle qualité des données (anomalies listées et colorées dans l'export Excel), liens parent → enfants entre formulaires, brouillons automatiques, verrouillage par code PIN.
 
