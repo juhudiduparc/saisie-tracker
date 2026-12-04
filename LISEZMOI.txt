@@ -1,0 +1,14 @@
+SAISIE TRACKER HORS LIGNE (PWA) - installation
+
+1. Déposez tout le contenu de ce dossier sur un hébergement HTTPS
+   (ex. un sous-domaine de catiged.com, GitHub Pages, Netlify).
+   HTTPS est obligatoire pour le mode hors ligne et l'installation.
+2. Ouvrez l'adresse une première fois AVEC réseau sur le téléphone
+   (Chrome Android). Le service worker met en cache l'application,
+   le moteur OCR et les données de langue (environ 6 Mo).
+3. Menu Chrome > "Ajouter à l'écran d'accueil" / "Installer l'application".
+4. Ensuite l'application s'ouvre et fonctionne sans réseau.
+   Les données restent dans le téléphone jusqu'à l'export Excel.
+
+Mise à jour : remplacez les fichiers puis changez V='tracker-offline-v1'
+en v2 dans sw.js pour forcer le rafraîchissement du cache.
