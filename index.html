@@ -19,6 +19,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#f6f7fb,#0a0d18);--card:light-dark(#fff,#121728);--ink:light-dark(#0b0d14,#e8ebf6);--mut:light-dark(#5a6275,#9aa3ba);--line:light-dark(#d9deea,#262d45);--zone:light-dark(#eef2ff,#141c38);--co:#1240e0;--co2:light-dark(#0b2fb0,#7f9cff);--ok:light-dark(#0f7a3d,#5fd08f);--err:light-dark(#b3261e,#ff8a80);--warn:light-dark(#8a5a00,#f0c060)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -380,8 +381,8 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
  <h2 style="font-size:24px;margin-bottom:4px">${isT?(r?'Modifier l’inscription':'Nouveau dossier'):esc(st.n)}</h2><p class="mut small" style="margin-top:0">${esc(p.n)}${!isT&&r?' · '+esc(recTitle(r)):''}</p>
  ${parent?`<div class="banner">Sera lié à <b>${esc(recTitle(parent))}</b> (${esc(lk.label)}). Champs repris du dossier parent : ${lk.map.length}.</div>`:''}
  <div id="draftZ"></div>
- <div class="card" style="background:var(--zone)"><div class="row" style="justify-content:space-between"><div><b>Scanner une fiche papier</b><br><span class="small mut">Photo jointe au dossier, lecture OCR et pré-remplissage à vérifier.</span></div>
- <label class="btn p" style="cursor:pointer">Photographier / choisir<input type="file" accept="image/*" capture="environment" id="scan" hidden></label></div><div id="ocrZ"></div></div>
+ <div class="card" style="background:var(--zone)"><div class="row" style="justify-content:space-between"><div><b>Scanner une fiche papier</b><br><span class="small mut">« Scanner » ouvre l’appareil photo ; « Parcourir » choisit une image déjà enregistrée. La fiche est vérifiée par rapport au modèle, puis lue.</span></div>
+ <div class="row" style="gap:8px"><label class="btn p" style="cursor:pointer">Scanner<input type="file" accept="image/*" capture="environment" id="scan" hidden></label><label class="btn" style="cursor:pointer">Parcourir les fichiers<input type="file" accept="image/*" id="scan2" hidden></label></div></div><div id="ocrZ"></div></div>
  <div class="card"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))"><label class="f"><span class="l">Unité d’organisation <span class="req">*</span></span>${ouSelect('ouSel',ouV,allowed)}</label>
  <label class="f"><span class="l">${esc(dLabel)} <span class="req">*</span></span><input class="i" type="date" id="dt" value="${esc(dateV)}" ${isT&&!info.fe?'max="'+today()+'"':''}></label></div><div id="metaMsg"></div></div>
  <div id="ruleBox"></div>
@@ -414,7 +415,7 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';const r=VIEW.
   $('#drUse').onclick=()=>{for(const f of fields)setField(f,pre,dr.vals[f.id]||'');if(dr.ou)$('#ouSel').value=dr.ou;if(dr.dt)$('#dt').value=dr.dt;$('#draftZ').innerHTML='';DIRTY=true;apply()};$('#drDel').onclick=()=>{del('kv',dkey);$('#draftZ').innerHTML=''}}).catch(()=>{});
  $('#back').onclick=()=>VIEW.r?go({v:'rec',r:VIEW.r}):parent?go({v:'rec',r:parent.uid}):go({v:'list',p:p.id});
  const exist=(isT?r?.photos:ev?.photos)||[];drawPhotos($('#ph'),exist);
- $('#scan').onchange=e=>{const fl=e.target.files[0];e.target.value='';if(fl){DIRTY=true;scanSheet(fl,fields.filter(f=>!RU||!RU.hide.has(f.id)),pre,()=>apply(),p.id+':'+(isT?'':st.id))}};
+ $('#scan').onchange=$('#scan2').onchange=e=>{const fl=e.target.files[0];e.target.value='';if(fl){DIRTY=true;scanSheet(fl,fields.filter(f=>!RU||!RU.hide.has(f.id)),pre,()=>apply(),p.id+':'+(isT?'':st.id))}};
  if($('#delE'))$('#delE').onclick=async()=>{if(!await confirmBox('Supprimer cet événement et ses photos de cet appareil ?','Supprimer'))return;for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);await refresh();go({v:'rec',r:r.uid},{force:true})};
  $('#frm').onsubmit=async e=>{e.preventDefault();apply();a.querySelectorAll('.verr').forEach(x=>x.remove());let bad=null;const out={};const futOk=new Set(info.fut||[]);
   const mark=(f,msg)=>{const host=a.querySelector(`.fld[data-fid="${f.id}"]`);if(host){host.querySelector('.rmsg').insertAdjacentHTML('afterbegin',`<div class="err verr">${esc(msg)}</div>`);host.closest('.sec')?.classList.remove('closed')}bad=bad||host};
@@ -469,10 +470,10 @@ const kwOf=label=>norm(cleanLabel(label)).split(' ').filter(w=>w.length>=4&&!STO
 let TPLS=null;
 function templates(){if(TPLS)return TPLS;TPLS=[];
  for(const p of CFG.p){const pk=kwOf(p.n.replace(/^MVE\s*-\s*/i,''));
-  TPLS.push({key:p.id+':',pid:p.id,sid:'',label:p.short+' · Inscription',title:pk,fields:p.a.map(a=>ATT[a[0]])});
-  for(const s of p.s)TPLS.push({key:p.id+':'+s.id,pid:p.id,sid:s.id,label:p.short+' · '+s.n,title:[...pk,...kwOf(s.n)],fields:s.d.map(d=>DE[d[0]])})}
+  TPLS.push({key:p.id+':',pid:p.id,sid:'',label:p.short+' · Inscription',title:pk,own:pk,fields:p.a.map(a=>ATT[a[0]])});
+  for(const s of p.s){const sk=kwOf(s.n).filter(w=>!pk.includes(w));TPLS.push({key:p.id+':'+s.id,pid:p.id,sid:s.id,label:p.short+' · '+s.n,title:sk.length?sk:kwOf(s.n),own:pk,fields:s.d.map(d=>DE[d[0]])})}}
  return TPLS}
-function scoreTemplate(t,nl){const fs=t.fields.map(f=>({f,k:kwOf(f.n)})).filter(x=>x.k.length);const seen=new Set();let m=0;
+function scoreTemplate(t,nl){const fs=t.fields.map(f=>({f,k:kwOf(f.n).filter(w=>!(t.sid&&t.own.includes(w)))})).filter(x=>x.k.length);const seen=new Set();let m=0;
  for(const {f,k} of fs){const key=k.join(' ');if(seen.has(key))continue;seen.add(key);if(nl.some(l=>k.filter(w=>l.includes(w)).length>=Math.ceil(k.length*.7)))m++}
  const top=nl.slice(0,6).join(' ');const th=t.title.length?t.title.filter(w=>top.includes(w)).length/t.title.length:0;
  const base=Math.min(1,m/Math.max(3,Math.min(seen.size,10)));return {score:Math.min(1,base*.8+(th>=.6?.25:0)),matched:m,total:seen.size,title:th>=.6}}
@@ -546,28 +547,49 @@ async function scanSheet(file,fields,pre,after,tplKey){const z=$('#ocrZ');z.inne
  if(sug.length)$('#apply').onclick=()=>{let n=0;sug.forEach((s,i)=>{if(!$('#sg'+i).checked)return;const typed=$('#sv'+i).value;const v=coerce(s.f,typed);if(v!==''){setField(s.f,pre,v);n++;if(typed===s.disp){PENDING_OCR.vals[s.f.id]=v;PENDING_OCR.qc=PENDING_OCR.qc.filter(q=>q.f!==s.f.id).concat(s.issues)}}});after&&after();toast(n+' champ(s) pré-rempli(s) : vérifiez avant d\u2019enregistrer')}}
 
 /* ---- traitement en masse ---- */
-let BATCH=[];
-function vBatch(a){const tp=templates();
- a.innerHTML=`<h2 style="font-size:26px;margin-bottom:6px">Traitement en masse des fiches scannées</h2><p class="mut small" style="margin-top:0">Chaque photo est lue, comparée aux modèles de fiches, puis transformée en dossier marqué « à vérifier ». Les fiches non reconnues sont écartées. Le contrôle qualité liste toutes les anomalies de chaque fiche.</p>
- <div class="card"><div class="grid"><label class="f"><span class="l">Modèle de fiche</span><select class="i" id="bT"><option value="auto">Détection automatique</option>${tp.map(t=>`<option value="${t.key}">${esc(t.label)}</option>`).join('')}</select></label>
+let BATCH=[],QUEUE=[];
+function pickTemplate(det,mode){/* mode : 'auto' (tous les modèles), 'p:<pid>' (modèles d'un programme), sinon clé de modèle fixe */
+ const pool=mode==='auto'?det:mode.startsWith('p:')?det.filter(d=>d.pid===mode.slice(2)):det.filter(d=>d.key===mode);
+ let t=pool[0];if(!t)return null;
+ if(mode==='auto'||mode.startsWith('p:')){if(!t.sid){const stg=pool.find(d=>d.pid===t.pid&&d.sid&&d.matched>=2&&recognized(d)&&(d.title||d.matched>=Math.max(3,t.matched*.5)));if(stg)t={...stg,score:Math.max(stg.score,t.score)}}}
+ return t}
+function vBatch(a){const tp=templates();QUEUE=[];
+ a.innerHTML=`<h2 style="font-size:26px;margin-bottom:6px">Traitement en masse des fiches scannées</h2><p class="mut small" style="margin-top:0">Ajoutez les fiches par l'appareil photo ou depuis les fichiers, puis lancez le traitement. Chaque fiche est comparée aux modèles et traitée avec son propre modèle : un même lot peut mélanger des fiches de visite, de contacts, d'alerte ou de naissance.</p>
+ <div class="card"><div class="grid"><label class="f"><span class="l">Modèle des fiches</span><select class="i" id="bT">
+  <option value="auto">Détection automatique, fiche par fiche (lot mélangé)</option>
+  <optgroup label="Détection limitée à un programme">${CFG.p.map(p=>`<option value="p:${p.id}">${esc(p.short)} : inscription ou étape, au cas par cas</option>`).join('')}</optgroup>
+  <optgroup label="Un seul modèle pour tout le lot">${tp.map(t=>`<option value="${t.key}">${esc(t.label)}</option>`).join('')}</optgroup></select></label>
  <label class="f"><span class="l">Unité d'organisation <span class="req">*</span></span>${ouSelect('bOu',S.ou)}</label>
  <label class="f"><span class="l">Date d'inscription / d'événement</span><input class="i" type="date" id="bDt" value="${today()}" max="${today()}"></label></div>
- <label class="btn p" style="cursor:pointer">Choisir les photos des fiches<input type="file" accept="image/*" multiple id="bF" hidden></label> <span class="small mut" id="bN"></span></div>
- <div id="bProg"></div><div class="list" id="bL"></div><div id="bEnd"></div>`;
- $('#bF').onchange=async e=>{const files=[...e.target.files];e.target.value='';if(!files.length)return;const ou=$('#bOu').value,dt=$('#bDt').value,mode=$('#bT').value;
-  if(!ou){toast('Choisissez d\u2019abord l\u2019unité d\u2019organisation');return}
-  BATCH=[];DIRTY=true;$('#bF').disabled=true;$('#bProg').innerHTML=`<div class="card"><p class="small" id="bS">Préparation…</p><div class="bar"><i id="bB"></i></div></div>`;$('#bEnd').innerHTML='';
-  for(let i=0;i<files.length;i++){const file=files[i];$('#bS').textContent=`Fiche ${i+1} sur ${files.length} : ${file.name}`;$('#bB').style.width=Math.round(i/files.length*100)+'%';
-   const row={name:file.name,status:'',det:null,rec:null,ev:null,iss:[]};BATCH.push(row);
-   try{const blob=await shrink(file).catch(()=>file);const R=await ocrImage(blob);const det=detectTemplate(R.lines);let t=mode==='auto'?det[0]:det.find(d=>d.key===mode);if(mode==='auto'&&t&&!t.sid){const stg=det.find(d=>d.pid===t.pid&&d.sid&&d.matched>=2);if(stg)t={...stg,score:Math.max(stg.score,t.score)}}row.det=t;row.conf=R.conf;row.url=URL.createObjectURL(blob);row.R=R;row.blob=blob;row.ou=ou;row.dt=dt;
-    if(!recognized(t)){row.status='rejet';row.why=mode==='auto'?'aucun modèle reconnu':'ne correspond pas au modèle choisi'+(recognized(det[0])&&det[0].key!==mode?' (ressemble à '+det[0].label+')':'');drawBatch();continue}
+ <div class="row"><label class="btn p" style="cursor:pointer">Scanner une fiche<input type="file" accept="image/*" capture="environment" id="bCam" hidden></label>
+ <label class="btn" style="cursor:pointer">Parcourir les fichiers<input type="file" accept="image/*" multiple id="bF" hidden></label>
+ <button class="btn p" id="bGo" disabled>Lancer le traitement</button><button class="btn s" id="bClr" hidden>Vider</button></div>
+ <p class="small mut" id="bQn">Aucune fiche en attente. « Scanner une fiche » ouvre l'appareil photo (une fiche à la fois, répétez pour les suivantes).</p><div class="thumbs" id="bQ"></div></div>
+ <div id="bProg"></div><div id="bSum"></div><div class="list" id="bL"></div><div id="bEnd"></div>`;
+ const drawQ=()=>{$('#bQn').textContent=QUEUE.length?`${QUEUE.length} fiche(s) en attente de traitement.`:'Aucune fiche en attente.';$('#bGo').disabled=!QUEUE.length;$('#bClr').hidden=!QUEUE.length;
+  $('#bQ').innerHTML=QUEUE.map((q,i)=>`<img src="${q.u}" alt="${esc(q.f.name)}" title="Retirer ${esc(q.f.name)}" data-q="${i}">`).join('');
+  $('#bQ').querySelectorAll('[data-q]').forEach(im=>im.onclick=()=>{QUEUE.splice(+im.dataset.q,1);drawQ()});DIRTY=QUEUE.length>0};
+ const add=e=>{for(const f of e.target.files)QUEUE.push({f,u:URL.createObjectURL(f)});e.target.value='';drawQ()};
+ $('#bCam').onchange=add;$('#bF').onchange=add;$('#bClr').onclick=()=>{QUEUE=[];drawQ()};
+ $('#bGo').onclick=async()=>{const ou=$('#bOu').value,dt=$('#bDt').value,mode=$('#bT').value;if(!ou){toast('Choisissez d’abord l’unité d’organisation');$('#bOu').focus();return}
+  const files=QUEUE.map(q=>q.f);QUEUE=[];drawQ();DIRTY=true;BATCH=[];
+  a.querySelectorAll('#bCam,#bF,#bGo,#bT,#bOu,#bDt').forEach(x=>x.disabled=true);$('#bProg').innerHTML=`<div class="card"><p class="small" id="bS">Préparation…</p><div class="bar"><i id="bB"></i></div></div>`;$('#bEnd').innerHTML='';$('#bSum').innerHTML='';
+  for(let i=0;i<files.length;i++){const file=files[i];$('#bS').textContent=`Fiche ${i+1} sur ${files.length} : ${file.name||'photo'}`;$('#bB').style.width=Math.round(i/files.length*100)+'%';
+   const row={name:file.name||('Photo '+(i+1)),status:'',det:null,rec:null,ev:null,iss:[],ou,dt};BATCH.push(row);drawBatch();
+   try{const blob=await shrink(file).catch(()=>file);const R=await ocrImage(blob);row.R=R;row.blob=blob;row.conf=R.conf;row.url=URL.createObjectURL(blob);
+    const det=detectTemplate(R.lines);row.alts=det.filter(recognized).slice(0,3);const t=pickTemplate(det,mode);
+    if(!recognized(t)){row.status='rejet';row.det=t;row.why=mode==='auto'?'aucun modèle reconnu':'ne correspond pas au modèle demandé'+(recognized(det[0])&&det[0].key!==t?.key?' (ressemble à '+det[0].label+')':'');drawBatch();continue}
     await commitScan(row,t)}catch(er){row.status='erreur';row.why=er.message||String(er)}
    drawBatch()}
-  $('#bB').style.width='100%';$('#bS').textContent='Traitement terminé.';$('#bF').disabled=false;DIRTY=false;await refresh();
-  const ok=BATCH.filter(r=>r.status==='ok');const rej=BATCH.filter(r=>r.status!=='ok');const err=ok.filter(r=>qcLevel(r.iss)===QLV.ERR).length;
-  $('#bEnd').innerHTML=`<div class="card"><p><b>${ok.length}</b> fiche(s) enregistrée(s), dont <b>${err}</b> avec erreurs à corriger ; <b>${rej.length}</b> écartée(s).</p><div class="row"><button class="btn p" id="bX">Exporter ce lot en Excel (contrôle qualité)</button></div></div>`;
-  $('#bX').onclick=async()=>{const rc=ok.map(r=>r.rec);const ev=ok.map(r=>r.ev).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)}};
- drawBatch()}
+  $('#bB').style.width='100%';$('#bS').textContent='Traitement terminé.';a.querySelectorAll('#bCam,#bF,#bT,#bOu,#bDt').forEach(x=>x.disabled=false);DIRTY=false;await refresh();batchEnd()};
+ drawQ();drawBatch()}
+function batchEnd(){const ok=BATCH.filter(r=>r.status==='ok');const rej=BATCH.filter(r=>r.status!=='ok');const err=ok.filter(r=>qcLevel(r.iss)===QLV.ERR).length;
+ const by={};for(const r of ok)by[r.det.label]=(by[r.det.label]||0)+1;
+ $('#bSum').innerHTML=Object.keys(by).length?`<div class="card"><b>Modèles détectés dans le lot</b><div class="scroll"><table class="t" style="margin-top:6px"><thead><tr><th>Modèle</th><th style="text-align:right">Fiches</th></tr></thead><tbody>${Object.entries(by).sort((x,y)=>y[1]-x[1]).map(([k,n])=>`<tr><td>${esc(k)}</td><td style="text-align:right">${n}</td></tr>`).join('')}${rej.length?`<tr><td class="err">Écartées ou en erreur</td><td style="text-align:right">${rej.length}</td></tr>`:''}</tbody></table></div></div>`:'';
+ $('#bEnd').innerHTML=`<div class="card"><p><b>${ok.length}</b> fiche(s) enregistrée(s), dont <b>${err}</b> avec erreurs à corriger ; <b>${rej.length}</b> écartée(s). L'export Excel range chaque fiche dans la feuille de son modèle.</p><div class="row"><button class="btn p" id="bX" ${ok.length?'':'disabled'}>Exporter ce lot en Excel (contrôle qualité)</button></div></div>`;
+ $('#bX').onclick=async()=>{const live=BATCH.filter(r=>r.status==='ok');const rc=live.map(r=>RECS.find(x=>x.uid===r.rec.uid)).filter(Boolean);const ev=live.map(r=>r.ev&&EVTS.find(x=>x.uid===r.ev.uid)).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}if(await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)){S.lastExport=nowIso();await saveSettings();exportNag()}}}
+async function uncommit(row){if(row.ev){for(const ph of row.ev.photos||[])await del('photos',ph);await del('events',row.ev.uid);EVTS=EVTS.filter(e=>e.uid!==row.ev.uid)}
+ if(row.rec){for(const ph of row.rec.photos||[])await del('photos',ph);await del('records',row.rec.uid);RECS=RECS.filter(r=>r.uid!==row.rec.uid)}row.rec=null;row.ev=null;row.iss=[]}
 async function commitScan(row,t){const R=row.R,blob=row.blob,ou=row.ou,dt=row.dt;row.det=t;
 const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
     const ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])]);
@@ -577,13 +599,17 @@ const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
     rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);row.rec=rec;
     if(st){const ev={uid:uid(),tei:rec.uid,program:p.id,stage:st.id,createdAt:now,updatedAt:now,agent:S.agent,ou,date:dt,values,photos:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>values[k])),ocrQc:eQc};ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev);EVTS.push(ev);row.ev=ev}
 row.iss=[...rec.qc,...(row.ev?.qc||[])];row.status='ok'}
-function drawBatch(){const l=$('#bL');if(!l)return;l.innerHTML=BATCH.map((r,i)=>{const lv=r.status==='ok'?qcLevel(r.iss):'';return `<div class="it" style="cursor:default;align-items:flex-start">${r.url?`<img src="${r.url}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none">`:''}<span style="flex:1"><b>${esc(r.name)}</b><br><span class="m">${r.status==='ok'?esc(r.det.label)+' · concordance '+Math.round(r.det.score*100)+' % · lecture '+r.conf+' %':r.status==='rejet'?'<span class="err">Écartée : '+esc(r.why)+'</span>':r.status==='erreur'?'<span class="err">Erreur : '+esc(r.why)+'</span>':'en cours…'}</span>
+function drawBatch(){const l=$('#bL');if(!l)return;l.innerHTML=BATCH.map((r,i)=>{const lv=r.status==='ok'?qcLevel(r.iss):'';
+ const info=r.status==='ok'?`<b class="tplname">${esc(r.det.label)}</b> · concordance ${Math.round(r.det.score*100)} % · lecture ${r.conf} %${r.alts&&r.alts.length>1&&r.alts[1].pid!==r.det.pid?` <span class="wrn">(autre modèle possible : ${esc(r.alts[1].label)})</span>`:''}`
+  :r.status==='rejet'?`<span class="err">Écartée : ${esc(r.why)}</span>`:r.status==='erreur'?`<span class="err">Erreur : ${esc(r.why)}</span>`:'lecture en cours…';
+ return `<div class="it" style="cursor:default;align-items:flex-start;flex-wrap:wrap">${r.url?`<img src="${r.url}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none">`:''}<span style="flex:1 1 220px"><b>${esc(r.name)}</b><br><span class="m">${info}</span>
  ${r.status==='ok'&&r.iss.length?`<details><summary class="small">${r.iss.length} anomalie(s)</summary><ul class="small" style="margin:4px 0;padding-left:18px">${r.iss.map(q=>`<li class="${q.lvl==='err'?'err':'wrn'}" style="margin:0">${esc(qcText(q))}</li>`).join('')}</ul></details>`:''}</span>
- ${r.status==='ok'?`<span class="qb ${lv===QLV.ERR?'e':lv===QLV.WARN?'w':'o'}">${lv}</span> <button class="btn s" data-open="${r.rec.uid}">Ouvrir</button>`:r.status==='rejet'?`<button class="btn s" data-force="${i}">Choisir le modèle</button>`:''}</div>`}).join('');
+ <span class="row" style="gap:6px">${r.status==='ok'?`<span class="qb ${lv===QLV.ERR?'e':lv===QLV.WARN?'w':'o'}">${lv}</span><button class="btn s" data-open="${r.rec.uid}">Ouvrir</button>`:''}${r.R?`<button class="btn s" data-tpl="${i}">${r.status==='ok'?'Changer de modèle':'Choisir le modèle'}</button>`:''}</span></div>`}).join('');
  l.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>go({v:'rec',r:b.dataset.open}));
- l.querySelectorAll('[data-force]').forEach(b=>b.onclick=async()=>{const r=BATCH[+b.dataset.force];const tp=templates();const det=detectTemplate(r.R.lines);
-  const k=await dialog(`<p>Rattacher <b>${esc(r.name)}</b> à quel modèle ? Les valeurs seront extraites puis contrôlées.</p><select class="i" id="fT">${det.slice(0,12).map(t=>`<option value="${t.key}">${esc(t.label)} (${Math.round(t.score*100)} %)</option>`).join('')}</select>`,[['Annuler',''],['Valider','ok','p']]);
-  if(k!=='ok')return;const key=$('#fT')?.value||det[0].key;const t=det.find(x=>x.key===key);try{await commitScan(r,t);await refresh()}catch(er){r.status='erreur';r.why=er.message}drawBatch()})}
+ l.querySelectorAll('[data-tpl]').forEach(b=>b.onclick=async()=>{const r=BATCH[+b.dataset.tpl];const det=detectTemplate(r.R.lines);
+  const k=await dialog(`<p>Modèle à appliquer à <b>${esc(r.name)}</b>. Les valeurs seront extraites à nouveau puis contrôlées${r.status==='ok'?' ; le dossier créé avec l’ancien modèle sera remplacé':''}.</p><select class="i" id="fT">${det.map(t=>`<option value="${t.key}" ${r.det&&r.det.key===t.key?'selected':''}>${esc(t.label)} (${Math.round(t.score*100)} %)</option>`).join('')}</select>`,[['Annuler',''],['Appliquer','ok','p']]);
+  if(k!=='ok')return;const t=det.find(x=>x.key===$('#fT').value);if(!t)return;
+  try{await uncommit(r);await commitScan(r,t)}catch(er){r.status='erreur';r.why=er.message||String(er)}await refresh();drawBatch();batchEnd()})}
 
 /* ================= export / import ================= */
 function vExport(a){const d=new Date();const first=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-01';

@@ -1,5 +1,5 @@
 // Changer V à chaque publication pour que les téléphones récupèrent la nouvelle version.
-const V='tracker-offline-v4';
+const V='tracker-offline-v5';
 // Fichiers de l'application : retéléchargés à chaque version (légers).
 const APP=['./','index.html','config.json','ou.json','dhis2-logic.json','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png'];
 // Bibliothèques : ne changent pas d'une version à l'autre, recopiées depuis l'ancien cache si présentes.
