@@ -7,7 +7,9 @@ Application web progressive (PWA) de saisie hors ligne pour les programmes DHIS2
 - MVE : visite à domicile
 - MVE : notification d'alerte et investigation de cas
 
-Fonctions : saisie sans réseau (données stockées sur l'appareil), export Excel par période, export JSON Tracker DHIS2, import Excel entre appareils, scan des fiches papier avec OCR local (français), liens parent → enfants entre formulaires.
+Fonctions : application des règles de programme DHIS2 (champs masqués, obligatoires, calculés, contrôles de cohérence), saisie sans réseau (données stockées sur l'appareil), export Excel par période, export JSON Tracker DHIS2, import Excel entre appareils, scan des fiches papier avec OCR local (français), liens parent → enfants entre formulaires, brouillons automatiques, verrouillage par code PIN.
+
+Fichiers de configuration : `config.json` (programmes, champs, listes), `ou.json` (unités de la ZS Watsa), `dhis2-logic.json` (règles et variables de programme exportées de DHIS2). Les anomalies de paramétrage relevées dans DHIS2 sont décrites dans `ANALYSE_REGLES.md`.
 
 Aucune donnée de patient n'est stockée dans ce dépôt : les saisies restent dans le navigateur de chaque appareil jusqu'à l'export.
 
