@@ -683,10 +683,11 @@ async function atomBest(P,box,cands){let M;try{M=await charModel()}catch(e){retu
  const G=new Map();for(let i=0;i<n;i++)for(let j=i+1;j<=Math.min(n,i+4);j++){const g=atomGroupX(P,A,i,j);if(!g)continue;G.set(i*100+j,{p:charProbs(M,g.x).p,w:g.w})}
  const ix=ch=>{if(/[0-9\/\-]/.test(ch))return [M.classes.indexOf(ch)];const o=[M.classes.indexOf(ch.toUpperCase()),M.classes.indexOf(ch.toLowerCase())].filter(q=>q>=0);if(/[oO]/.test(ch))o.push(0);if(/[iIlL]/.test(ch))o.push(1);return o};
  let best=null,second=-1e9;const bh=A.bh;
- for(const c of cands){const t=c.t,L=t.length;if(!L||n<L||n>L*4+6)continue;let D=new Float64Array(n+1).fill(-1e9);D[0]=0;
+ /* jusqu'à 3 traits peuvent être ignorés avant ou après la valeur : « le » devant une date, « : », « (j/m/a) » imprimé à la suite */
+ for(const c of cands){const t=c.t,L=t.length;if(!L||n<L||n>L*4+12)continue;let D=new Float64Array(n+1).fill(-1e9);for(let i=0;i<=Math.min(3,n);i++)D[i]=-1.2*i;
   for(let q=1;q<=L;q++){const ks=ix(t[q-1]),E=new Float64Array(n+1).fill(-1e9);for(let j=q;j<=n;j++){let b=-1e9;for(let i=Math.max(q-1,j-4);i<j;i++){if(D[i]<-1e8)continue;const g=G.get(i*100+j);if(!g)continue;
     let pen=0;if(g.w<.12*bh&&!'1/-iIlLjJ'.includes(t[q-1]))pen-=2;if(g.w>1.6*bh&&!'mMwW'.includes(t[q-1]))pen-=2;let pp=0;for(const k of ks)if(g.p[k]>pp)pp=g.p[k];const v=D[i]+Math.log(pp+1e-5)+pen;if(v>b)b=v}E[j]=b}D=E}
-  if(D[n]<-1e8)continue;const sc=D[n]/L-(c.prior||0);if(!best||sc>best.score){if(best)second=Math.max(second,best.score);best={...c,score:sc}}else if(sc>second)second=sc}
+  let tot=-1e9;for(let j=Math.max(L,n-3);j<=n;j++)tot=Math.max(tot,D[j]-1.2*(n-j));if(tot<-1e8)continue;const sc=tot/L-(c.prior||0);if(!best||sc>best.score){if(best)second=Math.max(second,best.score);best={...c,score:sc}}else if(sc>second)second=sc}
  return best?{...best,margin:best.score-second}:null}
 async function dateDecode(P,box,f){const td=new Date(today()+'T12:00:00');const seen=new Set(),cands=[];
  for(let k=-90;k<=3;k++){const dt=new Date(td.getTime()+k*864e5);const d=dt.getDate(),m=dt.getMonth()+1,y=dt.getFullYear();const iso=ymd(dt);
@@ -1746,7 +1747,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v12';
+const APP_V='tracker-offline-v13';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}

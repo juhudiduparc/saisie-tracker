@@ -56,10 +56,10 @@ def cls_idx(ch):
     if ch.upper() in 'IL': out.append(1)
     return out
 
-def align(Pm, A, label, maxg=4, cache=None):
+def align(Pm, A, label, maxg=4, cache=None, skip=0, skipcost=1.2):
     """Renvoie (score moyen log-prob, [(x28, classe)]) ou None. label sans espaces."""
     at = A['atoms']; n = len(at); L = len(label)
-    if L == 0 or n < L or n > L * maxg + 6: return None
+    if L == 0 or n < L or n > L * maxg + 6 + 2 * skip: return None
     if cache is None: cache = {}
     need = [(i, j) for i in range(n) for j in range(i + 1, min(n, i + maxg) + 1) if (i, j) not in cache]
     xs, keys = [], []
@@ -71,7 +71,8 @@ def align(Pm, A, label, maxg=4, cache=None):
         p = probs(Pm, np.array(xs))
         for (i, j, geo), pp, x in zip(keys, p, xs): cache[(i, j)] = (pp, x, geo)
     bh = A['bh']; NEG = -1e9
-    D = np.full((L + 1, n + 1), NEG); D[0, 0] = 0; back = {}
+    D = np.full((L + 1, n + 1), NEG); back = {}
+    for i in range(0, min(skip, n) + 1): D[0, i] = -skipcost * i  # traits ignorés avant la valeur (« le », « : »)
     for c in range(1, L + 1):
         ids = cls_idx(label[c - 1])
         for j in range(c, n + 1):
@@ -87,11 +88,13 @@ def align(Pm, A, label, maxg=4, cache=None):
                 s = D[c - 1, i] + np.log(max(pp[k] for k in ids) + 1e-5) + pen
                 if s > best: best, bi = s, i
             D[c, j] = best; back[(c, j)] = bi
-    if D[L, n] <= NEG / 2: return None
-    out = []; j = n
+    ends = [(D[L, j] - skipcost * (n - j), j) for j in range(max(L, n - skip), n + 1)]  # traits ignorés après la valeur
+    tot, j = max(ends)
+    if tot <= NEG / 2: return None
+    out = []
     for c in range(L, 0, -1):
         i = back[(c, j)]; pp, x, _ = cache[(i, j)]; ids = cls_idx(label[c - 1])
         k = max([q for q in ids if q >= 12] or ids, key=lambda q: pp[q]) if label[c - 1].isalpha() else ids[0]
         out.append((x, k, float(pp[ids].max()))); j = i
     out.reverse()
-    return D[L, n] / L, out
+    return tot / L, out

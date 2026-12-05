@@ -95,3 +95,24 @@ Ce que cela veut dire sur le terrain :
 - les lettres manuscrites restent la principale faiblesse. Plus de fiches réelles transcrites (quelques milliers de mots) ou un lecteur de mots manuscrits complet seraient nécessaires pour aller plus loin.
 
 Scripts (sans données) : `tools/ocr/fiches_reelles/`.
+
+## Deuxième lot de fiches réelles (version 13, décembre 2026)
+
+Données : 37 fiches de suivi individuel, 18 fiches de notification et d'investigation de cas (CamScanner) et 2 photos prises au téléphone. 56 zones transcrites à la main (655 caractères), 7 gardées pour le test.
+
+Ce qui a été essayé, et retenu ou non :
+
+| Essai | Mesure | Décision |
+|---|---|---|
+| Ignorer jusqu'à 3 traits avant ou après la valeur (« le » devant une date, « : », « (j/m/a) » imprimé) | dates de ces fiches : 1 → 3 sur 13 (Python) ; aucune perte sur l'ancien test (16/22) | retenu |
+| Dates écrites avec des points (28.11.2026) : variantes sans séparateur | aucun gain | écarté |
+| Redressement de perspective des photos (coins de la feuille) | étiquettes lues : 70 → 52 et 59 → 62 mots (feuilles bombées) | écarté |
+| Réseau réentraîné avec les 655 caractères en plus | 60 % → 59 % (ancien test), 41 % → 41 % (nouveau) | écarté, réseau de la version 12 conservé |
+| Lieux confirmés : Ndala, Mangodro, Mazo, Bon Berger | | ajoutés au lexique |
+
+Résultats dans l'application sur les fiches de notification et d'investigation : numéros déjà connus retrouvés 8 sur 21, aucun faux ; dates 0 sur 13. Sur les fiches de suivi, les résultats de la version 12 sont inchangés (dates 14/22, numéros 12/13, lieux 7/13, aucune fausse proposition).
+
+Ce qui limite le plus la lecture sur ces fiches, et qui relève de la saisie plutôt que du logiciel :
+- **mode noir et blanc de CamScanner** : la couleur de l'encre disparaît et les traits pâles sont effacés ou épaissis. Scanner en couleur (mode « Original » ou « Photo ») ;
+- **feuilles bombées ou photographiées de biais** : poser la feuille à plat, téléphone parallèle à la feuille ;
+- **écriture sur les mots imprimés et sur les pointillés serrés** des fiches de notification et d'investigation ; dates précédées de « le » ou écrites avec des points ; chiffres surchargés.
