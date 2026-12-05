@@ -458,8 +458,8 @@ function vForm(a){const p=PROG[VIEW.p];const isT=VIEW.kind==='tei';let r=VIEW.r?
   const hiddenNow=[...RU.hide].filter(fid=>vals[fid]);
   const photoIds=[];for(const ph of PENDING_PHOTOS){const id=uid();await put('photos',id,{...ph,id,at:nowIso()});photoIds.push(id)}
   const t=nowIso();
-  try{if(isT){const rec=r?{...r}:{uid:uid(),enrollment:uid(),program:p.id,createdAt:t,agent:S.agent,parent:parent?.uid||'',linkId:lk?.id||'',photos:[]};Object.assign(rec,{attrs:out,ou,enrolledAt:dt,updatedAt:t,photos:[...(rec.photos||[]),...photoIds]});mergeOcr(rec,out);rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Dossier enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:rec.uid},{force:true})}
-  else{if(p.ev){const rr={...r,enrolledAt:dt,ou,updatedAt:t};delete rr._new;await put('records',rr.uid,rr)}const evt=ev?{...ev}:{uid:uid(),tei:r.uid,program:p.id,stage:st.id,createdAt:t,agent:S.agent,photos:[]};Object.assign(evt,{values:out,ou,date:dt,updatedAt:t,photos:[...(evt.photos||[]),...photoIds]});mergeOcr(evt,out);evt.qc=qcRun('evt',evt,r);await put('events',evt.uid,evt);DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast((p.ev?'Fiche enregistrée':'Événement enregistré')+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));p.ev?go({v:'list',p:p.id},{force:true}):go({v:'rec',r:r.uid},{force:true})}}
+  try{if(isT){const rec=r?{...r}:{uid:uid(),enrollment:uid(),program:p.id,createdAt:t,agent:S.agent,parent:parent?.uid||'',linkId:lk?.id||'',photos:[]};Object.assign(rec,{attrs:out,ou,enrolledAt:dt,updatedAt:t,photos:[...(rec.photos||[]),...photoIds]});mergeOcr(rec,out);rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);learnFromObj(rec,out).catch(e=>console.warn('learn',e));DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast('Dossier enregistré'+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));go({v:'rec',r:rec.uid},{force:true})}
+  else{if(p.ev){const rr={...r,enrolledAt:dt,ou,updatedAt:t};delete rr._new;await put('records',rr.uid,rr)}const evt=ev?{...ev}:{uid:uid(),tei:r.uid,program:p.id,stage:st.id,createdAt:t,agent:S.agent,photos:[]};Object.assign(evt,{values:out,ou,date:dt,updatedAt:t,photos:[...(evt.photos||[]),...photoIds]});mergeOcr(evt,out);evt.qc=qcRun('evt',evt,r);await put('events',evt.uid,evt);learnFromObj(evt,out).catch(e=>console.warn('learn',e));DIRTY=false;await del('kv',dkey).catch(()=>{});await refresh();toast((p.ev?'Fiche enregistrée':'Événement enregistré')+(hiddenNow.length?' ('+hiddenNow.length+' valeur(s) masquée(s) effacée(s))':''));p.ev?go({v:'list',p:p.id},{force:true}):go({v:'rec',r:r.uid},{force:true})}}
   catch(er){$('#msg').textContent='Échec de l’enregistrement : '+(er.message||er)+'. Exportez vos données et libérez de l’espace.'}}}
 
 /* ================= scan + OCR ================= */
@@ -577,18 +577,8 @@ async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=O
 const inkCount=(P,x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(P.w,Math.round(x1));y1=Math.min(P.h,Math.round(y1));let n=0;for(let y=y0;y<y1;y++){const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x]}return n};
 const inkRatio=(P,x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(P.w,Math.round(x1));y1=Math.min(P.h,Math.round(y1));if(x1<=x0||y1<=y0)return 0;let n=0;for(let y=y0;y<y1;y++){const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x]}return n/((x1-x0)*(y1-y0))};
 const WL={num:'0123456789',date:'0123456789/-.',phone:'0123456789+',time:'0123456789:hH',dec:'0123456789.,',name:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÉÈÊËÎÏÔÖÙÛÜàâäçéèêëîïôöùûü\'- '};
-const kindOf=f=>(!f.os&&f.vt==='TEXT'&&PLACE_RX.test(norm(f.n)))?'name':/INTEGER/.test(f.vt)?'num':['DATE','AGE','DATETIME'].includes(f.vt)?'date':f.vt==='PHONE_NUMBER'?'phone':f.vt==='TIME'?'time':f.vt==='NUMBER'?'dec':(!f.os&&['TEXT'].includes(f.vt)&&NAME_RX.test(norm(f.n)))?'name':'';
+const kindOf=f=>lexCat(f)?'name':/INTEGER/.test(f.vt)?'num':['DATE','AGE','DATETIME'].includes(f.vt)?'date':f.vt==='PHONE_NUMBER'?'phone':f.vt==='TIME'?'time':f.vt==='NUMBER'?'dec':(!f.os&&['TEXT'].includes(f.vt)&&NAME_RX.test(norm(f.n)))?'name':'';
 /* ---- lecture des chiffres manuscrits : petit réseau entraîné sur MNIST et des écritures variées ---- */
-let DIGM=null;
-async function digitModel(){if(DIGM)return DIGM;const j=await fetch('lib/digits-model.json').then(r=>{if(!r.ok)throw new Error('modèle de chiffres absent');return r.json()});const L={};
- for(const [k,v] of Object.entries(j.layers)){const b=atob(v.data),q=new Int8Array(b.length);for(let i=0;i<b.length;i++)q[i]=(b.charCodeAt(i)<<24)>>24;const f=new Float32Array(q.length);for(let i=0;i<q.length;i++)f[i]=q[i]*v.scale;L[k]={shape:v.shape,w:f}}
- DIGM={classes:j.classes,L};return DIGM}
-function digitForward(M,x){/* x : Float32Array 28×28 (1 = encre) → probabilités */const L=M.L;
- const conv=(inp,H,W,C,k,b,O)=>{const out=new Float32Array(H*W*O);for(let y=0;y<H;y++)for(let x=0;x<W;x++)for(let o=0;o<O;o++){let s=b[o];for(let dy=0;dy<3;dy++){const yy=y+dy-1;if(yy<0||yy>=H)continue;for(let dx=0;dx<3;dx++){const xx=x+dx-1;if(xx<0||xx>=W)continue;const ib=(yy*W+xx)*C,kb=((dy*3+dx)*C)*O+o;for(let c=0;c<C;c++)s+=inp[ib+c]*k[kb+c*O]}}out[(y*W+x)*O+o]=s>0?s:0}return out};
- const pool=(inp,H,W,C)=>{const h=H>>1,w=W>>1,out=new Float32Array(h*w*C);for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let c=0;c<C;c++){let m=-1e9;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const v=inp[((2*y+dy)*W+2*x+dx)*C+c];if(v>m)m=v}out[(y*w+x)*C+c]=m}return out};
- let a=pool(conv(x,28,28,1,L.c1.w,L.b1.w,16),28,28,16);a=pool(conv(a,14,14,16,L.c2.w,L.b2.w,32),14,14,32);
- const dense=(inp,W,B,n,m,relu)=>{const out=new Float32Array(m);for(let j=0;j<m;j++){let s=B[j];for(let i=0;i<n;i++)s+=inp[i]*W[i*m+j];out[j]=relu&&s<0?0:s}return out};
- const hdn=dense(a,L.d1.w,L.e1.w,1568,64,true),lg=dense(hdn,L.d2.w,L.e2.w,64,12,false);const mx=Math.max(...lg);let z=0;const p=lg.map(v=>{const e=Math.exp(v-mx);z+=e;return e});return p.map(v=>v/z)}
 function normDigit(ink,w,h){/* même algorithme que normalize() de l'entraînement */let x0=w,x1=-1,y0=h,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(ink[y*w+x]>.05){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
  const out=new Float32Array(784);if(x1<0)return out;const cw=x1-x0+1,ch=y1-y0+1,s=20/Math.max(cw,ch),nw=Math.max(1,Math.round(cw*s)),nh=Math.max(1,Math.round(ch*s));
  /* rééchantillonnage par moyenne de surface (réduction) ou bilinéaire (agrandissement) */const a=new Float32Array(nw*nh);
@@ -596,25 +586,150 @@ function normDigit(ink,w,h){/* même algorithme que normalize() de l'entraîneme
   else{const fy=Math.min(ch-1,Math.max(0,(y+.5)/s-.5)),fx=Math.min(cw-1,Math.max(0,(x+.5)/s-.5)),iy=Math.floor(fy),ix=Math.floor(fx),ty=fy-iy,tx=fx-ix,g=(yy,xx)=>ink[(y0+Math.min(ch-1,yy))*w+x0+Math.min(cw-1,xx)];a[y*nw+x]=(g(iy,ix)*(1-tx)+g(iy,ix+1)*tx)*(1-ty)+(g(iy+1,ix)*(1-tx)+g(iy+1,ix+1)*tx)*ty}}
  let tot=1e-6,cy=0,cx=0;for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){const v=a[y*nw+x];tot+=v;cy+=v*y;cx+=v*x}cy/=tot;cx/=tot;const oy=Math.round(14-cy),ox=Math.round(14-cx);
  for(let y=0;y<nh;y++){const yy=y+oy;if(yy<0||yy>=28)continue;for(let x=0;x<nw;x++){const xx=x+ox;if(xx>=0&&xx<28)out[yy*28+xx]=a[y*nw+x]}}return out}
-async function digitRead(P,box){let M;try{M=await digitModel()}catch(e){return null}
+/* ================= réseau de caractères manuscrits (chiffres et lettres) =================
+ Le réseau de base (lib/chars-model.json) est figé. Sa dernière couche est réentraînée sur l'appareil
+ avec les caractères des fiches déjà validées (apprentissage continu), et ces exemples sont partagés
+ entre agents par l'espace Google Drive. */
+let CHM=null,ADAPT=null;
+async function charModel(){if(CHM)return CHM;let j;try{j=await fetch('lib/chars-model.json').then(r=>{if(!r.ok)throw 0;return r.json()})}catch(e){j=await fetch('lib/digits-model.json').then(r=>{if(!r.ok)throw new Error('modèle de caractères absent');return r.json()})}
+ const L={};for(const [k,v] of Object.entries(j.layers)){const b=atob(v.data),q=new Int8Array(b.length);for(let i=0;i<b.length;i++)q[i]=(b.charCodeAt(i)<<24)>>24;const f=new Float32Array(q.length);for(let i=0;i<q.length;i++)f[i]=q[i]*v.scale;L[k]={shape:v.shape,w:f}}
+ CHM={classes:j.classes,L,ver:j.classes.length+':'+(j.layers.d2.scale||0).toFixed(6),C1:L.c1.shape[3],C2:L.c2.shape[3],HD:L.d1.shape[1],NC:L.d2.shape[1]};
+ try{const a=await get('kv','ocrAdapt');if(a&&a.ver===CHM.ver&&a.on!==false)ADAPT={W:b64f(a.W),b:b64f(a.b),...a}}catch(e){}return CHM}
+const f2b64=f=>{const u=new Uint8Array(f.buffer,f.byteOffset,f.byteLength);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+const b64f=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new Float32Array(u.buffer)};
+const u8b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+const b64u8=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+/* couches figées → caractéristiques (128 valeurs) */
+function charFeatures(M,x){const L=M.L;
+ const conv=(inp,H,W,C,k,b,O)=>{const out=new Float32Array(H*W*O);for(let y=0;y<H;y++)for(let xx=0;xx<W;xx++){const ob=(y*W+xx)*O;for(let o=0;o<O;o++)out[ob+o]=b[o];for(let dy=0;dy<3;dy++){const yy=y+dy-1;if(yy<0||yy>=H)continue;for(let dx=0;dx<3;dx++){const x2=xx+dx-1;if(x2<0||x2>=W)continue;const ib=(yy*W+x2)*C,kb=(dy*3+dx)*C*O;for(let c=0;c<C;c++){const v=inp[ib+c];if(!v)continue;const kc=kb+c*O;for(let o=0;o<O;o++)out[ob+o]+=v*k[kc+o]}}}for(let o=0;o<O;o++)if(out[ob+o]<0)out[ob+o]=0}return out};
+ const pool=(inp,H,W,C)=>{const h=H>>1,w=W>>1,out=new Float32Array(h*w*C);for(let y=0;y<h;y++)for(let x2=0;x2<w;x2++)for(let c=0;c<C;c++){let m=-1e9;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const v=inp[((2*y+dy)*W+2*x2+dx)*C+c];if(v>m)m=v}out[(y*w+x2)*C+c]=m}return out};
+ let a=pool(conv(x,28,28,1,L.c1.w,L.b1.w,M.C1),28,28,M.C1);a=pool(conv(a,14,14,M.C1,L.c2.w,L.b2.w,M.C2),14,14,M.C2);
+ const n=a.length,m=M.HD,h=new Float32Array(m);for(let j=0;j<m;j++)h[j]=L.e1.w[j];for(let i=0;i<n;i++){const v=a[i];if(!v)continue;const wi=i*m;for(let j=0;j<m;j++)h[j]+=v*L.d1.w[wi+j]}for(let j=0;j<m;j++)if(h[j]<0)h[j]=0;return h}
+function headProbs(M,h,W,B){W=W||M.L.d2.w;B=B||M.L.e2.w;const m=M.HD,nc=M.NC,lg=new Float32Array(nc);for(let k=0;k<nc;k++)lg[k]=B[k];for(let j=0;j<m;j++){const v=h[j];if(!v)continue;const wj=j*nc;for(let k=0;k<nc;k++)lg[k]+=v*W[wj+k]}let mx=-1e9;for(const v of lg)if(v>mx)mx=v;let z=0;for(let k=0;k<nc;k++){lg[k]=Math.exp(lg[k]-mx);z+=lg[k]}for(let k=0;k<nc;k++)lg[k]/=z;return lg}
+function charProbs(M,x){const h=charFeatures(M,x);return {h,p:ADAPT?headProbs(M,h,ADAPT.W,ADAPT.b):headProbs(M,h)}}
+/* découpe des caractères dans une zone, puis lecture ; mode 'num' (chiffres, / et -) ou 'alpha' (lettres) */
+async function charRead(P,box,mode){let M;try{M=await charModel()}catch(e){return null}
  const x0=Math.max(0,box.x0|0),x1=Math.min(P.w,box.x1|0),y0=Math.max(0,box.y0|0),y1=Math.min(P.h,box.y1|0),W=x1-x0,H=y1-y0;if(W<8||H<8)return null;
- /* composantes connexes de l'encre */const lab=new Int32Array(W*H);const comps=[];
+ const lab=new Int32Array(W*H);const comps=[];
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!P.bin[(y0+y)*P.w+x0+x])continue;const id=comps.length+1;const st=[y*W+x];lab[y*W+x]=id;let n=0,ax=W,bx=0,ay=H,by=0;
   while(st.length){const i=st.pop(),yy=(i/W)|0,xx=i%W;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=H||nx>=W)continue;const j=ny*W+nx;if(!lab[j]&&P.bin[(y0+ny)*P.w+x0+nx]){lab[j]=id;st.push(j)}}}
   comps.push({id,n,ax,bx,ay,by})}
  const bh=Math.max(...comps.map(c=>c.by-c.ay+1),1);let cs=comps.filter(c=>c.n>=Math.max(6,bh*bh*.01)&&(c.by-c.ay+1>=bh*.18||c.bx-c.ax+1>=bh*.3)).sort((a,b)=>a.ax-b.ax);
- /* morceaux d'un même caractère (chevauchement horizontal) regroupés */const ch=[];for(const c of cs){const last=ch[ch.length-1];if(last&&Math.min(last.bx,c.bx)-Math.max(last.ax,c.ax)>.5*Math.min(last.bx-last.ax,c.bx-c.ax)){last.ids.push(c.id);last.ax=Math.min(last.ax,c.ax);last.bx=Math.max(last.bx,c.bx);last.ay=Math.min(last.ay,c.ay);last.by=Math.max(last.by,c.by)}else ch.push({ids:[c.id],ax:c.ax,bx:c.bx,ay:c.ay,by:c.by})}
- if(!ch.length||ch.length>16)return null;const hMed=[...ch].map(c=>c.by-c.ay+1).sort((a,b)=>a-b)[ch.length>>1];
- /* chiffres collés : découpe aux colonnes les moins encrées */const parts=[];for(const c of ch){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1;const k=cw>1.35*Math.max(chh,hMed*.8)?Math.min(4,Math.round(cw/(.68*Math.max(chh,hMed*.8)))):1;
+ const ch=[];for(const c of cs){const last=ch[ch.length-1];if(last&&Math.min(last.bx,c.bx)-Math.max(last.ax,c.ax)>.5*Math.min(last.bx-last.ax,c.bx-c.ax)){last.ids.push(c.id);last.ax=Math.min(last.ax,c.ax);last.bx=Math.max(last.bx,c.bx);last.ay=Math.min(last.ay,c.ay);last.by=Math.max(last.by,c.by)}else ch.push({ids:[c.id],ax:c.ax,bx:c.bx,ay:c.ay,by:c.by})}
+ if(!ch.length||ch.length>30)return null;const hMed=[...ch].map(c=>c.by-c.ay+1).sort((a,b)=>a-b)[ch.length>>1];const ratio=mode==='alpha'?1.15:1.35,unit=mode==='alpha'?.62:.68;
+ const parts=[];for(const c of ch){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1,ref=Math.max(chh,hMed*.8);const k=cw>ratio*ref?Math.min(6,Math.round(cw/(unit*ref))):1;
   if(k<=1){parts.push(c);continue}const col=[];for(let x=c.ax;x<=c.bx;x++){let n=0;for(let y=c.ay;y<=c.by;y++)if(c.ids.includes(lab[y*W+x]))n++;col.push(n)}let prev=c.ax;
-  for(let i=1;i<k;i++){const t=Math.round(cw*i/k),r=Math.round(cw*.18);let bi=t,bv=1e9;for(let j=Math.max(1,t-r);j<=Math.min(cw-2,t+r);j++)if(col[j]<bv){bv=col[j];bi=j}parts.push({...c,ax:prev,bx:c.ax+bi-1});prev=c.ax+bi}parts.push({...c,ax:prev,bx:c.bx})}
- let out='',confs=[],lastBx=null;for(const c of parts){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1;
-  if(lastBx!=null&&c.ax-lastBx>hMed*.55)out+=' ';lastBx=c.bx;
-  if(chh<hMed*.35&&cw<hMed*.35){out+='.';confs.push(.9);continue}
+  for(let i=1;i<k;i++){const t=Math.round(cw*i/k),r=Math.round(cw*.18/k*2);let bi=t,bv=1e9;for(let j=Math.max(1,t-r);j<=Math.min(cw-2,t+r);j++)if(col[j]<bv){bv=col[j];bi=j}parts.push({...c,ax:prev,bx:c.ax+bi-1});prev=c.ax+bi}parts.push({...c,ax:prev,bx:c.bx})}
+ const allow=k=>mode==='num'?k<12:mode==='alpha'?k>=12:true;
+ let out='',confs=[],chars=[],lastBx=null;for(const c of parts){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1;
+  if(lastBx!=null&&c.ax-lastBx>hMed*(mode==='alpha'?.45:.55)){out+=' ';chars.push({sep:' '})}lastBx=c.bx;
+  if(mode==='num'&&chh<hMed*.35&&cw<hMed*.35){out+='.';confs.push(.9);continue}
   const ink=new Float32Array(cw*chh);for(let y=0;y<chh;y++)for(let x=0;x<cw;x++){const gy=c.ay+y,gx=c.ax+x;if(c.ids.includes(lab[gy*W+gx]))ink[y*cw+x]=Math.min(1,(255-P.gray[(y0+gy)*P.w+x0+gx])/200)}
-  const p=digitForward(M,normDigit(ink,cw,chh));let bi=0;for(let i=1;i<p.length;i++)if(p[i]>p[bi])bi=i;
-  if(chh<hMed*.45&&cw>chh*1.4){out+='-';confs.push(.9);continue}out+=M.classes[bi];confs.push(p[bi])}
- if(!confs.length)return null;return {text:out.trim(),conf:Math.round(100*confs.reduce((a,b)=>a+b,0)/confs.length),min:Math.min(...confs)}}
+  const x28=normDigit(ink,cw,chh);const {p}=charProbs(M,x28);let bi=-1;for(let i=0;i<p.length;i++)if(allow(i)&&(bi<0||p[i]>p[bi]))bi=i;
+  let z=0;for(let i=0;i<p.length;i++)if(allow(i))z+=p[i];const pr=bi>=0?p[bi]/Math.max(z,1e-6):0;
+  const xu=new Uint8Array(784);for(let i=0;i<784;i++)xu[i]=Math.round(Math.min(1,x28[i])*255);
+  if(mode==='num'&&chh<hMed*.45&&cw>chh*1.4){out+='-';confs.push(.9);chars.push({x:xu,p,ch:'-'});continue}
+  const cc=M.classes[bi]||'?';out+=cc;confs.push(pr);chars.push({x:xu,p,ch:cc})}
+ if(!confs.length)return null;return {text:out.trim(),conf:Math.round(100*confs.reduce((a,b)=>a+b,0)/confs.length),min:Math.min(...confs),chars,mode}}
+async function digitRead(P,box){return charRead(P,box,'num')}
+
+/* ================= lexique régional : noms et lieux déjà rencontrés ================= */
+let LEXC=null;
+const PERS_RX=/\b(chef|contact|malade|enfant|mere|pere|declarant|patient|investigateur|equipe|responsable|superviseur|accoucheuse)\b/;
+function lexCat(f){if(!f||f.os||f.vt!=='TEXT')return null;const n=norm(cleanLabel(f.n));if(PLACE_RX.test(n))return 'lieu';if(NAME_RX.test(n)||PERS_RX.test(n)&&!/\b(nombre|date|age|numero|telephone|code|id)\b/.test(n))return 'pers';return null}
+async function lexAll(){const key=RECS.length+':'+EVTS.length+':'+(S.lexV||0);if(LEXC&&LEXC.key===key)return LEXC;
+ const L={key,pers:{full:new Map(),tok:new Map()},lieu:{full:new Map(),tok:new Map()}};
+ const add=(cat,v,n=1)=>{v=String(v||'').trim();if(v.length<3)return;const nv=norm(v);const F=L[cat].full;F.set(nv,{v,n:(F.get(nv)?.n||0)+n});for(const t of v.split(/[\s,;\/\-]+/)){const nt=norm(t);if(nt.length<3)continue;const T=L[cat].tok;const o=T.get(nt);T.set(nt,{v:o&&o.n>=n?o.v:t,n:(o?.n||0)+n})}};
+ for(const o of OU){const n=String(Array.isArray(o)?o[1]:o.n||'').replace(/\s+(Aire de Sant[ée]|Zone de Sant[ée]|Centre de Sant[ée]|Poste de Sant[ée]|Centre M[ée]dical|Centre Hospitalier|H[ôo]pital.*|Dispensaire|Clinique)$/i,'').trim();add('lieu',n,2)}
+ const catOf=lexCat;
+ for(const r of RECS)for(const [k,v] of Object.entries(r.attrs||{})){const f=ATT[k];const c=f&&catOf(f);if(c)add(c,v)}
+ for(const e of EVTS)for(const [k,v] of Object.entries(e.values||{})){const f=DE[k];const c=f&&catOf(f);if(c)add(c,v)}
+ for(const it of (await get('kv','ocrLex'))||[])add(it.c==='lieu'?'lieu':'pers',it.v,3);
+ LEXC=L;LEXC.catOf=catOf;return L}
+/* distance d'édition pondérée par les confusions apprises (K lu V, u lu v…) */
+let CONF=null;const CONF_PRIOR=[['u','v'],['n','m'],['a','o'],['e','c'],['i','l'],['r','n'],['h','b'],['k','h'],['o','0'],['l','1'],['s','5'],['z','2'],['g','9'],['b','6'],['i','j'],['y','v'],['w','v'],['a','d'],['c','o']];
+async function confLoad(){if(CONF)return CONF;CONF=(await get('kv','ocrConf'))||{p:{}};return CONF}
+const subCost=(a,b)=>{if(a===b)return 0;const k=a<b?a+'>'+b:b+'>'+a;const n=(CONF?.p[k]||0)+(CONF_PRIOR.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a))?2:0);return 1-Math.min(.65,n/(n+3))};
+function wlev(a,b){const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+subCost(a[i-1],b[j-1]));p=c}return p[n]}
+const wsim=(a,b)=>{a=norm(a).replace(/ /g,'');b=norm(b).replace(/ /g,'');if(!a||!b)return 0;return 1-wlev(a,b)/Math.max(a.length,b.length)};
+async function lexCorrect(f,raw){const L=await lexAll();const cat=L.catOf(f);if(!cat||!raw)return null;await confLoad();const X=L[cat];const nr=norm(raw);if(nr.length<3)return null;
+ let bf=null,bs=0;for(const [k,o] of X.full){if(Math.abs(k.length-nr.length)>4)continue;const s=wsim(nr,k)+Math.min(.04,o.n*.01);if(s>bs){bs=s;bf=o}}if(bf&&bs>=.84)return {v:bf.v,s:bs,how:'nom connu'};
+ /* nom entier comparé mot à mot (débris ignorés) : retenu seulement s'il se détache nettement */
+ const rt=String(raw).split(/[^A-Za-zÀ-ÿ]+/).filter(w=>w.length>=2);if(rt.length){const sc=[];for(const [k,o] of X.full){const et=o.v.split(/[^A-Za-zÀ-ÿ]+/).filter(w=>w.length>=2);if(et.length<2||et.length>rt.length+1)continue;const used=new Set();let s=0;
+   for(const e of et){let b=0,bi=-1;rt.forEach((r,i)=>{if(used.has(i))return;const v=wsim(r,e);if(v>b){b=v;bi=i}});if(bi>=0)used.add(bi);s+=b}sc.push({o,s:s/et.length+Math.min(.03,o.n*.01)})}
+  sc.sort((a,b)=>b.s-a.s);if(sc.length&&sc[0].s>=.68&&(!sc[1]||sc[0].s-sc[1].s>=.08)&&norm(sc[0].o.v)!==nr)return {v:sc[0].o.v,s:sc[0].s,how:'nom connu'}}
+ let n=0;const toks=String(raw).split(/\s+/).filter(Boolean).map(t=>{const nt=norm(t);if(nt.length<3)return t;let bt=null,b2=0;for(const [k,o] of X.tok){if(Math.abs(k.length-nt.length)>2)continue;const s=wsim(nt,k);if(s>b2){b2=s;bt=o}}
+  const thr=!bt?2:bt.n>=3?.7:bt.n>=2?.76:.82;if(bt&&b2>=thr&&b2<1){n++;return bt.v}return t});
+ return n?{v:toks.join(' '),s:.8,how:'mots connus',n}:null}
+/* lecture d'un nom écrit en lettres séparées : réseau + mots du lexique (alignement) */
+async function lexDecode(f,cr){if(!cr||!cr.chars)return null;const L=await lexAll();const cat=L.catOf(f);if(!cat)return null;const M=CHM;const X=L[cat];
+ const words=[];let cur=[];for(const c of cr.chars){if(c.sep){if(cur.length)words.push(cur);cur=[]}else if(c.p)cur.push(c.p)}if(cur.length)words.push(cur);if(!words.length)return null;
+ const idx=ch=>{const u=M.classes.indexOf(ch.toUpperCase()),l=M.classes.indexOf(ch.toLowerCase());return [u,l]};
+ const out=[];let tot=0;for(const w of words){let best=null,bc=1e9;for(const [k,o] of X.tok){if(Math.abs(k.length-w.length)>1)continue;const m=w.length,n=k.length;const D=Array.from({length:m+1},()=>new Float32Array(n+1).fill(1e9));D[0][0]=0;
+   for(let i=0;i<=m;i++)for(let j=0;j<=n;j++){if(i&&j){const [u,l]=idx(k[j-1]);const pp=Math.max(u>=0?w[i-1][u]:0,l>=0?w[i-1][l]:0,k[j-1]==='o'?w[i-1][0]:0,k[j-1]==='l'||k[j-1]==='i'?w[i-1][1]:0);D[i][j]=Math.min(D[i][j],D[i-1][j-1]-Math.log(pp+1e-4))}if(i)D[i][j]=Math.min(D[i][j],D[i-1][j]+4);if(j)D[i][j]=Math.min(D[i][j],D[i][j-1]+4)}
+   const c=D[m][n]/Math.max(m,n)-Math.min(.3,o.n*.05);if(c<bc){bc=c;best=o}}
+  if(!best||bc>1.6)return null;out.push(best.v);tot+=bc}
+ return {v:out.join(' '),conf:Math.round(100*Math.exp(-tot/words.length))}}
+
+/* ================= apprentissage continu ================= */
+/* exemples conservés : caractère normalisé 28×28 + classe validée ; au plus 4 000 par appareil */
+const LEARN_MAX=4000;
+function learnTargets(f,mode,cr,val){const chs=cr.chars.filter(c=>c.x);if(!chs.length||!val)return [];let tgt='';
+ if(mode==='num'){if(['DATE','AGE','DATETIME'].includes(f.vt)){const m=String(val).match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return [];const raw=cr.chars.map(c=>c.ch||c.sep||'').join('').replace(/\s/g,'');const g=raw.split(/[\/\-.]/);if(g.length!==3)return [];
+   const fit=(v,len)=>len===1&&v[0]==='0'?v[1]:len===2&&v.length===4?v.slice(2):len===4&&v.length===2?'20'+v:v.padStart(len,'0');const seps=raw.replace(/[0-9]/g,'').split('');tgt=fit(m[3],g[0].length)+(seps[0]||'/')+fit(m[2],g[1].length)+(seps[1]||'/')+fit(m[1],g[2].length)}
+  else tgt=String(val).replace(/^\+243/,'0').replace(/\D/g,'')}
+ else tgt=String(val).replace(/[^A-Za-zÀ-ÿ]/g,'').normalize('NFD').replace(DIA,'');
+ if(tgt.length!==chs.length)return [];const lo=s=>String(s).toLowerCase().replace(/[o]/g,'0').replace(/[il]/g,'1');let agree=0;chs.forEach((c,i)=>{if(c.ch&&lo(c.ch)===lo(tgt[i]))agree++});
+ if(agree<Math.ceil(chs.length*.5))return [];/* découpage douteux : on n'apprend pas */
+ const out=[];chs.forEach((c,i)=>{const k=CHM.classes.indexOf(tgt[i]);if(k>=0)out.push({x:c.x,y:k,m:mode==='num'?'num':'alpha'})});return out}
+async function learnAdd(samples){if(!samples.length)return;const M=await charModel();const st=(await get('kv','ocrLearn'))||{items:[],fresh:0};
+ for(const s of samples){const h=charFeatures(M,Float32Array.from(s.x,v=>v/255));st.items.push({x:u8b64(s.x),y:s.y,m:s.m||(s.y<12?'num':'alpha'),h:f2b64(h),ver:M.ver,at:nowIso(),dev:S.deviceId||''})}
+ if(st.items.length>LEARN_MAX)st.items=st.items.slice(-LEARN_MAX);st.fresh=(st.fresh||0)+samples.length;st.dirty=true;await put('kv','ocrLearn',st);
+ if(st.fresh>=15)setTimeout(()=>ocrTrain().catch(e=>console.warn('ocrTrain',e)),1500)}
+async function confAdd(raw,val){const a=norm(raw).replace(/ /g,''),b=norm(val).replace(/ /g,'');if(!a||!b||a===b||sim(a,b)<.5)return;await confLoad();
+ const m=a.length,n=b.length,D=Array.from({length:m+1},(_,i)=>Array.from({length:n+1},(_,j)=>i?j?0:i:j));for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)D[i][j]=Math.min(D[i-1][j]+1,D[i][j-1]+1,D[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+ let i=m,j=n;while(i&&j){if(D[i][j]===D[i-1][j-1]+(a[i-1]===b[j-1]?0:1)){if(a[i-1]!==b[j-1]){const x=a[i-1],y=b[j-1],k=x<y?x+'>'+y:y+'>'+x;CONF.p[k]=(CONF.p[k]||0)+1}i--;j--}else if(D[i][j]===D[i-1][j]+1)i--;else j--}
+ CONF.dirty=true;await put('kv','ocrConf',CONF)}
+/* données d'apprentissage gardées avec la photo jusqu'à la validation de la fiche */
+function learnPack(ex){const L={};for(const s of ex){if(!s.learn)continue;L[s.f.id]={mode:s.learn.mode,raw:s.raw||'',ocr:s.val||'',chars:s.learn.cr?s.learn.cr.chars.map(c=>c.sep?{sep:' '}:{x:u8b64(c.x),ch:c.ch}):null}}return Object.keys(L).length?L:null}
+async function learnFromObj(obj,vals){if(!obj||!(obj.photos||[]).length)return 0;let n=0;
+ for(const pid of obj.photos){const ph=await get('photos',pid);if(!ph||!ph.learn)continue;const samples=[];
+  for(const [fid,L] of Object.entries(ph.learn)){const f=ATT[fid]||DE[fid];const v=vals[fid];if(!f||!v)continue;
+   if(L.chars&&CHM){const cr={chars:L.chars.map(c=>c.sep?{sep:' '}:{x:b64u8(c.x),ch:c.ch})};samples.push(...learnTargets(f,L.mode,cr,v))}
+   if(L.mode==='text'||L.mode==='alpha')await confAdd(L.raw,v)}
+  delete ph.learn;await put('photos',pid,ph);if(samples.length){await learnAdd(samples);n+=samples.length}}
+ if(n)LEXC=null;return n}
+/* réentraînement de la dernière couche : régression multinomiale sur les caractéristiques, rappelée vers les poids d'origine */
+async function ocrTrain(force,opt={}){const M=await charModel();const own=(await get('kv','ocrLearn'))||{items:[]};const sh=(await get('kv','ocrLearnShared'))||{};
+ let items=[...own.items,...Object.values(sh).flatMap(p=>p.items||[])];if(items.length<20&&!force)return null;
+ for(const it of items)if(it.ver!==M.ver){it.h=f2b64(charFeatures(M,Float32Array.from(b64u8(it.x),v=>v/255)));it.ver=M.ver}
+ const X=items.map(it=>b64f(it.h)),Y=items.map(it=>it.y),MD=items.map(it=>it.m||(it.y<12?'num':'alpha'));const N=X.length;if(N<10)return null;
+ const ord=X.map((_,i)=>i).sort((a,b)=>((a*2654435761)>>>0)%997-((b*2654435761)>>>0)%997);const nv=Math.max(5,Math.round(N*.2)),val=ord.slice(0,nv),tr=ord.slice(nv);
+ const W0=M.L.d2.w,B0=M.L.e2.w,W=Float32Array.from(W0),B=Float32Array.from(B0),m=M.HD,nc=M.NC,lam=opt.lam??.01,lr=opt.lr??.004,EP=opt.ep??20;
+ /* probabilités limitées aux classes du mode (chiffres ou lettres), comme à la lecture */
+ const mp=(i,w,b)=>{const p=headProbs(M,X[i],w,b);const lo=MD[i]==='num'?0:12,hi=MD[i]==='num'?12:nc;let z=0;for(let k=0;k<nc;k++){if(k<lo||k>=hi)p[k]=0;else z+=p[k]}for(let k=lo;k<hi;k++)p[k]/=z||1;return p};
+ const acc=(w,b,md)=>{const vs=val.filter(i=>MD[i]===md);if(!vs.length)return null;return vs.filter(i=>{const p=mp(i,w,b);let bi=0;for(let k=1;k<nc;k++)if(p[k]>p[bi])bi=k;return bi===Y[i]}).length/vs.length};
+ const accAll=(w,b)=>val.filter(i=>{const p=mp(i,w,b);let bi=0;for(let k=1;k<nc;k++)if(p[k]>p[bi])bi=k;return bi===Y[i]}).length/val.length;
+ const a0=accAll(W0,B0),d0=acc(W0,B0,'num'),l0=acc(W0,B0,'alpha');
+ for(let ep=0;ep<EP;ep++){for(const i of tr){const p=mp(i,W,B);p[Y[i]]-=1;const h=X[i];for(let j=0;j<m;j++){const v=h[j];if(!v)continue;const wj=j*nc;for(let k=0;k<nc;k++)if(p[k])W[wj+k]-=lr*(v*p[k])}for(let k=0;k<nc;k++)B[k]-=lr*p[k]}
+  for(let q=0;q<W.length;q++)W[q]-=lr*lam*(W[q]-W0[q])}
+ const a1=accAll(W,B),d1=acc(W,B,'num'),l1=acc(W,B,'alpha');const nD=val.filter(i=>MD[i]==='num').length,nL=val.length-nD;/* tolérance : un seul exemple de contrôle perdu par mode */const okD=d0==null||d1>=d0-1/Math.max(1,nD)-1e-9,okL=l0==null||l1>=l0-1/Math.max(1,nL)-1e-9;
+ const res={ver:M.ver,W:f2b64(W),b:f2b64(B),n:N,nv,a0,a1,d0,d1,l0,l1,at:nowIso(),on:a1>=a0&&okD&&okL};
+ await put('kv','ocrAdapt',res);if(res.on)ADAPT={...res,W,b:B};else ADAPT=null;own.fresh=0;await put('kv','ocrLearn',own);return res}
+/* partage par Google Drive : un fichier par appareil dans « Apprentissage OCR » */
+async function gOcrShare(){if(!gWs())return 0;const own=(await get('kv','ocrLearn'))||{items:[]};const conf=await confLoad();const lex=(await get('kv','ocrLex'))||[];
+ const fid=await gPath(['Apprentissage OCR']);
+ if(own.dirty||conf.dirty||!S.gOcrFile){const body=new Blob([JSON.stringify({dev:S.deviceId,agent:S.agent||'',at:nowIso(),items:own.items.filter(i=>i.dev===S.deviceId||!i.dev).slice(-2000).map(({x,y,at})=>({x,y,at})),conf:conf.p,lex})],{type:'application/json'});
+  if(S.gOcrFile){try{await gfetch(UPL+'/'+S.gOcrFile+'?uploadType=media&supportsAllDrives=true',{method:'PATCH',headers:{'Content-Type':'application/json'},body})}catch(e){if(e.status===404)S.gOcrFile='';else throw e}}
+  if(!S.gOcrFile){const r=await gUpload(body,'ocr_'+S.deviceId+'.json',fid,{kind:'ocr-learn',dev:S.deviceId});S.gOcrFile=r.id}
+  own.dirty=false;await put('kv','ocrLearn',own);conf.dirty=false;await put('kv','ocrConf',conf);await saveSettings()}
+ const files=(await gFind(`'${fid}' in parents and name contains 'ocr_'`,'files(id,name,modifiedTime)')).filter(f=>f.id!==S.gOcrFile);
+ const sh=(await get('kv','ocrLearnShared'))||{};let n=0;
+ for(const f of files){if(sh[f.id]&&sh[f.id].mt===f.modifiedTime)continue;const r=await gfetch(DRV+'/'+f.id+'?alt=media&supportsAllDrives=true',{},true);const j=await r.json();
+  sh[f.id]={mt:f.modifiedTime,dev:j.dev,agent:j.agent,items:(j.items||[]).map(i=>({...i,dev:j.dev}))};n+=(j.items||[]).length;
+  if(j.conf){for(const [k,v] of Object.entries(j.conf))conf.p[k]=Math.max(conf.p[k]||0,v)}
+  if(Array.isArray(j.lex)&&j.lex.length){const mine=(await get('kv','ocrLex'))||[];const seen=new Set(mine.map(x=>x.c+'|'+norm(x.v)));for(const x of j.lex)if(!seen.has(x.c+'|'+norm(x.v))){mine.push(x);seen.add(x.c+'|'+norm(x.v))}await put('kv','ocrLex',mine);S.lexV=(S.lexV||0)+1}}
+ if(n){await put('kv','ocrLearnShared',sh);await put('kv','ocrConf',conf);LEXC=null;setTimeout(()=>ocrTrain().catch(()=>{}),500)}return n}
 
 function tightBox(P,box){let {x0,y0,x1,y1}=box;x0=Math.max(0,x0|0);y0=Math.max(0,y0|0);x1=Math.min(P.w,x1|0);y1=Math.min(P.h,y1|0);if(x1-x0<20||y1-y0<12)return null;
  /* resserrer sur l'encre */
@@ -705,7 +820,7 @@ function coerce2(f,raw){let v=String(raw||'').trim();if(!v)return '';const k=kin
  if(f.os){const d=coerce(f,v);if(d)return d;let best=null,bs=0;for(const [c,n] of optPairs(f.os)){const s=Math.max(sim(v,n),sim(v,c));if(s>bs){bs=s;best=c}}return bs>=.72?best:''}
  return coerce(f,v)}
 /* extraction : pour chaque champ, la meilleure des lectures candidates */
-async function extractSmart(R,fields){const base=extract(R.lines,fields);const byId=Object.fromEntries(base.map(s=>[s.f.id,s]));
+async function extractSmart(R,fields){try{await confLoad();await charModel()}catch(e){}const base=extract(R.lines,fields);const byId=Object.fromEntries(base.map(s=>[s.f.id,s]));
  let P=R.prep;if(!P&&R.blob){try{P=await prepImage(R.blob)}catch(e){P=null}}
  if(!P||!R.lines.some(l=>l.words&&l.words.some(w=>w.b)))return base;
  const labs=[];for(const f of fields){if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))continue;const L=findLabel(R.lines,f);if(L)labs.push({f,L})}
@@ -720,21 +835,26 @@ async function extractSmart(R,fields){const base=extract(R.lines,fields);const b
   if(isOpt){const opts=f.os?optPairs(f.os):f.vt==='BOOLEAN'?[['true','Oui'],['false','Non']]:[['true','Oui']];
    const ws=R.lines.flatMap(l=>(l.words||[]).filter(w=>w.b&&w.b.y0>=zy0-h&&w.b.y1<=Math.min(next,L.y1+3.5*h)&&w.b.x0>=L.x1-4));
    const mk=readMarks(P,ws,opts,{x0:L.x1-4,y0:L.y0-.8*h,x1:right,y1:Math.min(next-2,L.y1+3.5*h),h});if(mk&&mk.ambiguous)ambig=true;else if(mk)cands.push({val:mk.code,raw:(opts.find(o=>o[0]===mk.code)||[])[1]||mk.code,conf:mk.margin>.08?90:70,src:'case cochée'})}
-  const kind=kindOf(f);let empty=inkCount(P,L.x1+6,zy0,right,zy1)<Math.max(90,h*h*.12);
+  let learnCr=null;const kind=kindOf(f);let empty=inkCount(P,L.x1+6,zy0,right,zy1)<Math.max(90,h*h*.12);
   if(!ambig&&(!isOpt||!cands.length)){for(const zone of [{x0:L.x1+6,y0:zy0,x1:right,y1:zy1,cy:(L.y0+L.y1)/2}]){if(empty)break;zone.tight=tightBox(P,zone);if(!zone.tight)break;
-    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)break}}
+    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){learnCr=dr;const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)break}}
     for(const variant of ['gray','bin','bold']){const r=await zoneRead(P,zone,kind,variant);if(!r||!r.text)continue;let val=(f.os?coerce2(f,r.text):coerce2(f,r.text));let snapped=null;
-     if(val&&['TEXT','LONG_TEXT'].includes(f.vt)&&!f.os){snapped=snapLex(f,val);if(snapped)val=snapped.v}cands.push({val,raw:r.text,conf:r.conf+(snapped?15:0),src:variant});if(val&&r.conf>=85&&variant==='gray')break}}
+     cands.push({val,raw:r.text,conf:r.conf,src:variant});if(val&&r.conf>=85&&variant==='gray')break}
+    /* noms et lieux : lettres lues par le réseau, rapprochées des noms déjà rencontrés */
+    if(kind==='name'){const T=zone.tight;const cr=await charRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'alpha');if(cr){learnCr=cr;const ld=await lexDecode(f,cr);if(ld)cands.push({val:ld.v,raw:cr.text,conf:ld.conf+20,src:'réseau+lexique'})}
+     for(const c of cands.filter(c=>c.val&&c.src!=='réseau+lexique')){const lc=await lexCorrect(f,c.val);if(lc&&norm(lc.v)!==norm(c.val))cands.push({val:lc.v,raw:c.raw,conf:c.conf+(lc.how==='nom connu'?40:25),src:'lexique'})}}}
    if(empty&&!isOpt&&L.x1>P.w*.55){const z2={x0:L.x0,y0:L.y1+2,x1:P.w-8,y1:Math.min(next-2,L.y1+2.6*h)};if(inkCount(P,z2.x0,z2.y0,z2.x1,z2.y1)>=Math.max(90,h*h*.12)){const r=await zoneRead(P,z2,kind,'gray');if(r&&r.text){const val=coerce2(f,r.text);cands.push({val,raw:r.text,conf:r.conf,src:'dessous'});empty=false}}}}
   const b=byId[f.id];if(b&&!ambig)cands.push({val:b.val,raw:b.raw,conf:b.conf,src:'page'});
+  {const labs=fields.map(x=>norm(cleanLabel(x.n))).filter(x=>x.length>=6);for(let k=cands.length-1;k>=0;k--){const r=norm(cands[k].raw||'');if(r.length>=6&&labs.some(l=>sim(r,l)>=.75||l.includes(r)&&r.length>=8))cands.splice(k,1)}}
   if(!cands.length)continue;
   const votes={};for(const c of cands)if(c.val)votes[norm(c.val)]=(votes[norm(c.val)]||0)+1;
-  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)};
+  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)+(c.src==='lexique'||c.src==='réseau+lexique'?50:0)};
   cands.sort((a,b)=>scoreOf(b)-scoreOf(a));const w=cands[0];if(!w.val&&!w.raw)continue;
   const line={conf:w.conf,words:[]};const issues=ocrIssues(f,w.raw,w.val,line);if(w.src==='case cochée'&&w.conf<80)issues.push({f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'});
   const alts=[...new Set(cands.filter(c=>c.val&&c.val!==w.val).map(c=>c.val))].slice(0,3);
-  out.push({f,val:w.val,raw:w.raw,sc:L.score,conf:w.conf,disp:w.val?(f.os?showVal(f,w.val):w.val):w.raw,issues,alts,src:w.src,cands:cands.map(c=>({v:c.val,r:c.raw,c:c.conf,s:c.src,m:c.min,score:Math.round(scoreOf(c))}))})}
- for(const s of base)if(!out.some(o=>o.f.id===s.f.id))out.push(s);
+  out.push({f,val:w.val,raw:w.raw,sc:L.score,conf:w.conf,disp:w.val?(f.os?showVal(f,w.val):w.val):w.raw,issues,alts,src:w.src,learn:isOpt?null:{mode:kind==='name'?'alpha':learnCr&&learnCr.mode==='num'?'num':'text',cr:learnCr},cands:cands.map(c=>({v:c.val,r:c.raw,c:c.conf,s:c.src,m:c.min,score:Math.round(scoreOf(c))}))})}
+ /* lecture de secours seulement si l'étiquette du champ n'est pas sur une ligne déjà attribuée à un autre champ */
+ const usedL=new Set(keep.map(k=>k.L.li));for(const s of base){if(out.some(o=>o.f.id===s.f.id))continue;const L=findLabel(R.lines,s.f);if(L&&usedL.has(L.li))continue;out.push(s)}
  return out}
 
 /* ---- contrôle qualité d'un dossier ou d'un événement ---- */
@@ -773,7 +893,7 @@ async function scanSheet(file,fields,pre,after,tplKey){const z=$('#ocrZ');z.inne
   const choice=await dialog(`<h3>La fiche ne correspond pas au modèle attendu</h3><p>Modèle du formulaire : <b>${esc(mine?.label||'')}</b> (concordance ${Math.round((mine?.score||0)*100)} %, ${mine?.matched||0} champ(s) retrouvé(s)).</p>${recognized(best)&&best.key!==tplKey?`<p>Elle ressemble plutôt à : <b>${esc(best.label)}</b> (${Math.round(best.score*100)} %).</p>`:'<p>Aucun modèle connu n\u2019a été reconnu : fiche d\u2019un autre type, photo floue ou mal cadrée.</p>'}<img src="${u}" alt="Fiche" style="max-width:100%;max-height:240px;border-radius:8px">`,[['Annuler le scan','no'],['Continuer quand même','yes','p']]);
   if(choice!=='yes'){z.innerHTML='<p class="small mut">Scan annulé : la photo n\u2019a pas été jointe.</p>';return}}
  PENDING_PHOTOS.push({blob,text:R.text,conf:R.conf,tpl:mine?.label||''});
- {const s=$('#ocrS');if(s)s.textContent='Lecture des écritures manuscrites…'}let sug;try{sug=await extractSmart(R,fields)}catch(e){console.warn(e);sug=extract(R.lines,fields)}R.prep=null;
+ {const s=$('#ocrS');if(s)s.textContent='Lecture des écritures manuscrites…'}let sug;try{sug=await extractSmart(R,fields)}catch(e){console.warn(e);sug=extract(R.lines,fields)}R.prep=null;{const pk=learnPack(sug);if(pk&&PENDING_PHOTOS.length)PENDING_PHOTOS[PENDING_PHOTOS.length-1].learn=pk}
  z.innerHTML=`<div style="margin-top:12px" class="grid"><div><img src="${u}" alt="Fiche scannée" style="width:100%;border-radius:8px;border:1px solid var(--line)"><p class="small ${R.conf<60?'wrn':'mut'}">Modèle : ${esc(mine?.label||'')} · concordance ${Math.round((mine?.score||0)*100)} % · qualité de lecture ${R.conf} %</p><details><summary class="small">Texte lu</summary><pre class="ocr">${esc(R.text)}</pre></details></div>
  <div>${sug.length?`<p style="margin-top:0"><b>${sug.length} valeur(s) proposée(s)</b> <span class="small mut">à vérifier avant d'appliquer</span></p><div class="sug">${sug.map((s,i)=>`<input type="checkbox" id="sg${i}" ${s.val&&!s.issues.some(q=>q.lvl==='err')?'checked':''} style="width:20px;height:20px;margin-top:10px"><label for="sg${i}"><span class="small mut">${esc(cleanLabel(s.f.n))}${s.src==='case cochée'?' · case cochée':s.src==='chiffres'?' · chiffres manuscrits':''}</span><input class="i" id="sv${i}" value="${esc(s.disp)}" ${s.alts&&s.alts.length?`list="sa${i}"`:''}>${s.alts&&s.alts.length?`<datalist id="sa${i}">${s.alts.map(v=>`<option value="${esc(s.f.os?showVal(s.f,v):v)}">`).join('')}</datalist><span class="small mut">Autres lectures possibles : ${s.alts.map(v=>esc(s.f.os?showVal(s.f,v):v)).join(' · ')}</span>`:''}${s.issues.map(q=>`<div class="${q.lvl==='err'?'err':'wrn'}">${esc(q.t+(q.m?' : '+q.m:''))}</div>`).join('')}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn p s" id="apply" type="button">Appliquer au formulaire</button></div>`:'<p class="mut">Aucune valeur extraite. La photo est jointe ; complétez à la main.</p>'}</div></div>`;
  if(sug.length)$('#apply').onclick=()=>{let n=0;sug.forEach((s,i)=>{if(!$('#sg'+i).checked)return;const typed=$('#sv'+i).value;const v=coerce(s.f,typed);if(v!==''){setField(s.f,pre,v);n++;if(typed===s.disp){PENDING_OCR.vals[s.f.id]=v;PENDING_OCR.qc=PENDING_OCR.qc.filter(q=>q.f!==s.f.id).concat(s.issues)}}});after&&after();toast(n+' champ(s) pré-rempli(s) : vérifiez avant d\u2019enregistrer')}}
@@ -826,7 +946,7 @@ async function commitScan(row,t){const R=row.R,blob=row.blob,ou=row.ou,dt=row.dt
 const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
     let ex;try{ex=await extractSmart(R,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])])}catch(e){console.warn(e);ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])])}R.prep=null;
     const attrs={},values={},ocrVals={},aQc=[],eQc=[];for(const s of ex){if(!s.val&&!s.issues.length)continue;const isA=!!ATT[s.f.id]&&p.a.some(a=>a[0]===s.f.id);if(s.val){(isA?attrs:values)[s.f.id]=s.val;ocrVals[s.f.id]=s.val}(isA?aQc:eQc).push(...s.issues)}
-    const phId=uid();await put('photos',phId,{id:phId,blob,text:R.text,conf:R.conf,tpl:t.label,at:nowIso()});const now=nowIso();
+    const phId=uid();await put('photos',phId,{id:phId,blob,text:R.text,conf:R.conf,tpl:t.label,at:nowIso(),learn:learnPack(ex)});const now=nowIso();
     const rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,single:!!p.ev,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
     rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);row.rec=rec;
     if(st){const ev={uid:uid(),tei:rec.uid,program:p.id,stage:st.id,createdAt:now,updatedAt:now,agent:S.agent,ou,date:dt,values,photos:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>values[k])),ocrQc:eQc};ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev);EVTS.push(ev);row.ev=ev}
@@ -1103,7 +1223,7 @@ async function gPushRows(){const ws=gWs(),sid=ws.sheetId;const {rc,ev}=pending()
  return {rc:rc.length,ev:ev.length}}
 async function gSync(o={}){if(GBUSY||!gWs())return null;if(!navigator.onLine){if(!o.silent)toast('Hors ligne : la synchronisation reprendra au retour du réseau');return null}
  if(!gOk()){gBadge();if(!o.silent)toast('Reconnectez votre compte Google (bouton « Drive » en haut)');return null}
- GBUSY=true;S.gErr='';gBadge();let out=null;try{const sc=await gPushScans();const f=await gFlushQueue();const r=await gPushRows();out={sc,f,...r};S.gLastSync=nowIso();
+ GBUSY=true;S.gErr='';gBadge();let out=null;try{const sc=await gPushScans();const f=await gFlushQueue();const r=await gPushRows();let ol=0;if(S.gOcrShare!==false){try{GSTEP='apprentissage OCR partagé';gBadge();ol=await gOcrShare()}catch(e){console.warn('ocr share',e)}}out={sc,f,...r,ol};S.gLastSync=nowIso();
   if(!o.silent)toast(`Synchronisé : ${r.rc} dossier(s), ${r.ev} événement(s), ${sc} scan(s) archivé(s)${f?', '+f+' fichier(s)':''}`)}
  catch(e){S.gErr=e.message||String(e);if(!o.silent)toast('Synchronisation interrompue : '+S.gErr)}
  finally{GBUSY=false;GSTEP='';await saveSettings();gBadge();if(!o.silent&&!o.noRender&&VIEW.v==='settings'&&!DIRTY)render()}return out}
@@ -1162,6 +1282,7 @@ async function applyPlan(plan,opt,src){const by=S.agent||S.gEmail||'';const at=n
   if(it.kind==='tei'){o.qc=qcRun('tei',o);await put('records',o.uid,o);const k=RECS.findIndex(x=>x.uid===o.uid);if(k>=0)RECS[k]=o;else RECS.push(o)}
   else{if(PROG[o.program].ev&&!RECS.find(x=>x.uid===o.tei)){const rr={uid:o.tei||uid(),enrollment:uid(),program:o.program,attrs:{},enrolledAt:o.date,ou:o.ou,createdAt:o.createdAt,updatedAt:o.updatedAt,agent:o.agent,parent:'',linkId:'',photos:[],single:true,src:'import'};o.tei=rr.uid;await put('records',rr.uid,rr);RECS.push(rr)}
    o.qc=qcRun('evt',o,RECS.find(x=>x.uid===o.tei));await put('events',o.uid,o);const k=EVTS.findIndex(x=>x.uid===o.uid);if(k>=0)EVTS[k]=o;else EVTS.push(o)}
+  if(it.status==='OK')await learnFromObj(o,o.attrs||o.values).catch(()=>0);
   if(opt.keepTime&&it.fileUpd){GS[o.uid]=o.updatedAt}
   it.res=act;res[it.act==='new'?'ajout':it.act==='conflict'?'conflit':'fusion']++}
  await put('kv','gsync',GS);
@@ -1340,6 +1461,7 @@ const INFO={
  gAuto:{t:'Synchronisation automatique',h:'<p>Après chaque enregistrement (avec un court délai) et toutes les 15 minutes, si le réseau et la connexion Google sont disponibles. Sans réseau, rien n’est perdu : les fiches attendent sur l’appareil.</p>'},
  qc:{t:'Contrôle qualité',h:'<p><b>Erreur</b> : à corriger avant l’envoi à DHIS2 (incohérence, champ obligatoire vide, règle non respectée). <b>À vérifier</b> : à relire (lecture d’un scan incertaine, valeur inhabituelle). Corrigez dans le formulaire ou dans Excel puis rechargez le fichier nettoyé.</p>'},
  imMode:{t:'Consolider ou ajouter',h:'<p><b>Consolider</b> : ajoute les nouvelles fiches et remplace les valeurs corrigées dans le fichier. <b>Ajouter seulement</b> : ne touche pas aux fiches déjà présentes sur l’appareil.</p><p>Un <b>conflit</b> signale une fiche modifiée sur l’appareil après l’export du fichier : choisissez la version à garder.</p>'},
+ ocrLearn:{t:'Apprentissage de la lecture',h:'<p>À chaque fiche scannée puis vérifiée (formulaire enregistré, ou ligne marquée OK dans un fichier Excel nettoyé), l’application garde les caractères découpés et la valeur validée. Ces exemples réentraînent la dernière couche du réseau de lecture : il s’adapte peu à peu aux écritures de la zone.</p><p>Le nouveau réglage n’est retenu que s’il lit mieux que le réseau de base sur des exemples mis de côté pour le contrôle. Les noms de personnes et de lieux déjà saisis, et la liste importée, servent à corriger les mots mal lus. Avec l’espace Google Drive, ces exemples sont partagés entre agents.</p>'},
  links:{t:'Liens entre formulaires',h:'<p>Un lien relie un dossier parent à ses enfants (le cas et ses contacts, le ménage et ses alertes) et recopie les champs indiqués. Le lien « Contacts du cas » est aussi une relation DHIS2, exportée avec les dossiers.</p>'}};
 const ib=k=>INFO[k]?`<button type="button" class="ib" data-i="${k}" aria-label="Explication : ${esc(INFO[k].t)}" title="${esc(INFO[k].t)}">i</button>`:'';
 const FINFO={rFE7EHPn5S8:'jour',YErKiJ9fvXj:'jour',a9PXWLKqQQG:'vu',HeM3XSBCGlD:'temp',RLo66HizupL:'dernierJour',xJ4Lfaz8i6R:'conclusion',L0lvdD4XWzk:'symptomes'};
@@ -1455,6 +1577,7 @@ const HELP=[
 <ol><li>L’application vérifie d’abord que la photo correspond bien au modèle de la fiche ouverte. Si ce n’est pas le cas, elle le dit et ne remplit rien.</li><li>Elle lit le texte (sans réseau) et propose des valeurs. <b>Vérifiez-les</b> puis « Appliquer au formulaire ».</li><li>La photo reste jointe au dossier : touchez la vignette pour la revoir avec le texte lu.</li></ol>
 <p>Pour une bonne lecture : fiche à plat, bien éclairée, sans ombre, toute la page dans le cadre, téléphone parallèle à la feuille.</p>
 <p><b>Écriture manuscrite.</b> L’application redresse la photo, corrige l’éclairage, efface les lignes pointillées, puis relit chaque zone écrite à côté de son étiquette. Les chiffres (âges, dates, téléphones, effectifs) sont lus par un lecteur spécialisé dans les chiffres manuscrits, et les cases cochées sont repérées directement. Les noms écrits en lettres attachées restent les plus difficiles : relisez-les toujours. Quand plusieurs lectures sont possibles, elles sont proposées sous le champ.</p>
+<p><b>Elle apprend avec l’usage.</b> Chaque fiche vérifiée et enregistrée améliore la lecture des suivantes, et les noms de personnes et de lieux déjà saisis aident à reconnaître les mots. Le réglage se voit dans Paramètres › « Lecture des fiches (OCR) », où l’on peut aussi importer une liste de noms de villages et de personnes de la zone.</p>
 <p>Pour aider la lecture, demandez aux personnes qui remplissent les fiches : chiffres bien séparés, dates au format jj/mm/aaaa, noms en majuscules d’imprimerie, une croix franche dans la case plutôt qu’un trait au bord, et rien d’écrit sur l’étiquette imprimée.</p>`},
 {id:'masse',t:'Scans en masse',h:`<p>L’onglet <b>Scans en masse</b> traite une pile de fiches d’un coup, même de modèles différents.</p>
 <ol><li>« Scanner une fiche » pour photographier les fiches l’une après l’autre, ou « Parcourir les fichiers » pour choisir plusieurs images.</li><li>« Lancer le traitement » : chaque fiche est lue, son modèle est reconnu automatiquement, un dossier est créé et contrôlé.</li><li>Les fiches non reconnues sont <b>écartées</b> : « Choisir le modèle » permet de l’indiquer à la main. Si le modèle détecté est faux, « Changer de modèle ».</li><li>« Ouvrir » pour relire et corriger chaque dossier. Le résumé en fin de lot compte les fiches par modèle.</li></ol>`},
@@ -1498,6 +1621,25 @@ function vHelp(a){const open=VIEW.s||'';
 const helpLink=id=>`<a href="#" class="helpLink" data-help="${id}">Aide</a>`;
 document.addEventListener('click',e=>{const l=e.target.closest('[data-help]');if(l){e.preventDefault();go({v:'help',s:l.dataset.help})}});
 
+/* ---- carte « Lecture des fiches » ---- */
+async function ocrCardFill(){if(!$('#ocrCard'))return;const own=(await get('kv','ocrLearn'))||{items:[]};const sh=(await get('kv','ocrLearnShared'))||{};const ad=await get('kv','ocrAdapt');const conf=await confLoad();const imp=(await get('kv','ocrLex'))||[];const L=await lexAll();
+ const el=$('#ocrCard');if(!el)return;const q=s=>el.querySelector(s);
+ const nSh=Object.values(sh).reduce((s,p)=>s+(p.items||[]).length,0),nConf=Object.values(conf.p).reduce((s,v)=>s+v,0),pct=v=>Math.round(v*100)+' %';
+ el.innerHTML=`<h3 style="font-size:18px">Lecture des fiches (OCR) ${ib('ocrLearn')}</h3>
+ <p class="small mut">La lecture apprend de chaque fiche scannée puis vérifiée : les caractères découpés et les valeurs validées par l’agent réentraînent la dernière couche du réseau sur l’appareil, et les noms de personnes et de lieux déjà saisis aident à reconnaître les mots.</p>
+ <dl class="kv small"><dt>Exemples appris</dt><dd>${own.items.length} sur cet appareil${nSh?` · ${nSh} partagés par ${Object.keys(sh).length} autre(s) appareil(s)`:''}</dd>
+ <dt>Dernier réentraînement</dt><dd>${ad?`${esc(fmtDt(ad.at))} · ${ad.n} exemples · exactitude sur les exemples de contrôle : ${pct(ad.a0)} avant, ${pct(ad.a1)} après${ad.on?'':' (non retenu : pas meilleur que le réseau de base)'}`:'jamais (au moins 20 exemples nécessaires)'}</dd>
+ <dt>Noms et lieux connus</dt><dd>${L.pers.tok.size} mots de noms de personnes, ${L.lieu.tok.size} mots de noms de lieux${imp.length?` (dont ${imp.length} importés)`:''}</dd>
+ <dt>Confusions de lettres apprises</dt><dd>${nConf}</dd></dl>
+ <div class="row"><button class="btn s" id="ocrTr" type="button">Réentraîner maintenant</button><label class="btn s" style="cursor:pointer">Importer une liste de noms et lieux<input type="file" accept=".csv,.txt" id="ocrImp" hidden></label><button class="btn s d" id="ocrRst" type="button">Réinitialiser l’apprentissage</button></div>
+ ${gWs()?`<label class="chk" style="display:flex;margin-top:10px"><label><input type="checkbox" id="ocrSh" ${S.gOcrShare!==false?'checked':''}>Partager l’apprentissage avec les autres agents (dossier « Apprentissage OCR » du Drive)</label></label>`:''}
+ <p class="small mut">Liste à importer : un nom par ligne, suivi si besoin de « ;lieu » ou « ;personne » (par exemple « Kokiza;lieu »). Les noms déjà saisis dans les dossiers sont pris en compte automatiquement.</p>`;
+ q('#ocrTr').onclick=async()=>{const b=q('#ocrTr');b.disabled=true;b.textContent='Réentraînement…';try{const r=await ocrTrain(true);toast(r?`Réentraîné sur ${r.n} exemples : ${pct(r.a0)} → ${pct(r.a1)}${r.on?'':' (non retenu)'}`:'Pas assez d’exemples validés (20 au moins)')}catch(e){toast('Réentraînement impossible : '+e.message)}ocrCardFill()};
+ q('#ocrImp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const lines=(await f.text()).split(/\r?\n/).map(l=>l.trim()).filter(Boolean);const cur=(await get('kv','ocrLex'))||[];const seen=new Set(cur.map(x=>x.c+'|'+norm(x.v)));let n=0;
+  for(const l of lines){const [v,c]=l.split(/[;,\t]/).map(s=>s.trim());if(!v||v.length<3||/^(nom|valeur|name)$/i.test(v))continue;const cat=/lieu|village|quartier|localit|aire|zone/i.test(c||'')?'lieu':'pers';const k=cat+'|'+norm(v);if(seen.has(k))continue;seen.add(k);cur.push({v,c:cat});n++}
+  await put('kv','ocrLex',cur);S.lexV=(S.lexV||0)+1;await saveSettings();LEXC=null;const cf=await confLoad();cf.dirty=true;await put('kv','ocrConf',cf);toast(n+' nom(s) ajouté(s) au lexique');ocrCardFill()};
+ q('#ocrRst').onclick=async()=>{if(!await confirmBox('Effacer les exemples appris, les confusions et le réentraînement de cet appareil ? Le réseau de base et les noms des dossiers restent.','Réinitialiser'))return;for(const k of ['ocrLearn','ocrLearnShared','ocrAdapt','ocrConf'])await del('kv',k);ADAPT=null;CONF=null;toast('Apprentissage réinitialisé');ocrCardFill()};
+ const sb=q('#ocrSh');if(sb)sb.onchange=async e=>{S.gOcrShare=e.target.checked;await saveSettings()}}
 /* ================= paramètres ================= */
 function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x[0]}">${esc(cleanLabel(x[1]))}</option>`).join('');
  a.innerHTML=`<h2 style="font-size:26px;margin-bottom:12px">Paramètres</h2>
@@ -1513,9 +1655,10 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
  <div class="row"><label class="f" style="flex:1"><span class="l">Champ du parent</span><select class="i" id="lA"></select></label><label class="f" style="flex:1"><span class="l">→ champ de l'enfant</span><select class="i" id="lB"></select></label><button class="btn s" id="lAdd" type="button">+ paire</button></div><p class="small" id="lPairs"></p><button class="btn p s" id="lSave" type="button">Créer le lien</button></details>
  <div class="row" style="margin-top:10px"><button class="btn s" id="lReset">Rétablir les liens par défaut</button></div></div>
  ${gCardHtml()}
+ <div class="card" id="ocrCard"><h3 style="font-size:18px">Lecture des fiches (OCR) ${ib('ocrLearn')}</h3><p class="small mut">Chargement…</p></div>
  <div class="card"><h3 style="font-size:18px">Données de l'appareil</h3><p class="small mut" id="quota">${RECS.length} dossier(s), ${EVTS.length} événement(s). Stockage ${idb?'persistant (IndexedDB)':'temporaire : les données seront perdues à la fermeture, exportez-les'}.</p><button class="btn s d" id="wipe">Effacer toutes les données</button></div>`;
  try{navigator.storage?.estimate?.().then(q=>{if(q&&q.quota)$('#quota')?.insertAdjacentText('beforeend',` Espace utilisé : ${(q.usage/1048576).toFixed(1)} Mo sur ${(q.quota/1048576).toFixed(0)} Mo.`)})}catch(e){}
- gCardBind();
+ gCardBind();ocrCardFill();
  $('#sv').onclick=async()=>{S.agent=$('#ag').value.trim();S.ou=$('#ouDef').value;await saveSettings();toast('Paramètres enregistrés')};
  $('#spin').onclick=async()=>{const v=$('#np').value;if(!/^\d{4,8}$/.test(v)){toast('Le code doit contenir 4 à 8 chiffres');return}S.pinHash=await sha(v);await saveSettings();toast('Code PIN activé');render()};
  if($('#rpin'))$('#rpin').onclick=async()=>{if(!await confirmBox('Retirer le code PIN ? Toute personne ayant le téléphone pourra lire les fiches.','Retirer'))return;S.pinHash='';await saveSettings();render()};
@@ -1529,7 +1672,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v10';
+const APP_V='tracker-offline-v11';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}

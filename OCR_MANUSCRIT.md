@@ -1,5 +1,24 @@
 # Lecture des fiches manuscrites (OCR)
 
+## Version 11 : réseau élargi et apprentissage continu
+
+- **Réseau de caractères** (`lib/chars-model.json`, 572 Ko) : chiffres, « / », « - », majuscules et minuscules (64 classes), deux fois plus de filtres que le lecteur de chiffres de la version 10. Entraîné sur MNIST et 37 polices manuscrites ; 98,8 % sur les chiffres MNIST, environ 80 % sur les lettres d'écritures jamais vues. Script : `tools/ocr/entrainer_caracteres.py`.
+- **Apprentissage continu sur l'appareil** : quand une fiche scannée est vérifiée puis enregistrée (formulaire, ou ligne « OK » d'un fichier Excel nettoyé), les caractères découpés et la valeur validée deviennent des exemples (4 000 au plus par appareil). Un mot n'est gardé que si le découpage est cohérent (au moins la moitié des caractères déjà reconnus). La dernière couche du réseau est réentraînée sur ces exemples, chiffres et lettres séparément, avec un rappel vers les poids d'origine. Le nouveau réglage n'est retenu que s'il lit au moins aussi bien que le réseau de base sur des exemples mis de côté.
+- **Confusions apprises** : les corrections des agents (« Vavira » corrigé en « Kavira ») alimentent une table de confusions qui rend la comparaison avec les noms connus plus juste.
+- **Lexique régional** : noms de personnes et de lieux tirés de tous les dossiers (y compris ceux des collègues récupérés par la consolidation), des aires de santé, et d'une liste importable (Paramètres › Lecture des fiches). Un nom lu est rapproché du nom connu le plus proche, mot par mot ou en entier, seulement s'il se détache nettement ; la lecture brute reste proposée.
+- **Partage** : avec l'espace Google Drive, chaque appareil dépose ses exemples, ses confusions et sa liste importée dans le dossier « Apprentissage OCR » et récupère ceux des autres agents.
+
+Mesures sur 30 fiches neuves (banc `tools/ocr/banc_apprentissage.py`) :
+
+| Situation | Tous champs | Chiffres et dates | Noms et lieux |
+|---|---|---|---|
+| Sans historique | 88 % | 91/97 | 28/40 |
+| Noms déjà présents dans les dossiers | 93 % | 91/97 | 38/40 |
+| Après apprentissage sur 20 fiches validées | 89 % | 94/97 | 28/40 |
+| Historique et apprentissage | 95 % | 95/97 | 38/40 |
+
+Mêmes réserves que plus bas : ce sont des écritures simulées par des polices ; les fiches de la ZS donneront les vrais chiffres, et l'apprentissage continu est justement fait pour s'y adapter.
+
 ## Ce qui a changé (version 10)
 
 L'ancienne lecture passait la photo brute à Tesseract, lisait toute la page d'un coup et cherchait la valeur sur la même ligne de texte que l'étiquette. Elle lisait bien l'imprimé, très mal l'écriture à la main.
