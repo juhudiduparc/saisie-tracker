@@ -116,3 +116,33 @@ Ce qui limite le plus la lecture sur ces fiches, et qui relève de la saisie plu
 - **mode noir et blanc de CamScanner** : la couleur de l'encre disparaît et les traits pâles sont effacés ou épaissis. Scanner en couleur (mode « Original » ou « Photo ») ;
 - **feuilles bombées ou photographiées de biais** : poser la feuille à plat, téléphone parallèle à la feuille ;
 - **écriture sur les mots imprimés et sur les pointillés serrés** des fiches de notification et d'investigation ; dates précédées de « le » ou écrites avec des points ; chiffres surchargés.
+
+## Repérage des zones des fiches papier MVE (version 14, décembre 2026)
+
+Les deux formulaires imprimés de la ZS Watsa ont désormais chacun leur propre gabarit géométrique :
+
+- « Fiche de notification des cas de MVE » (1 page) ;
+- « Fiche d'investigation de cas de MVE », pages 1, 2 et 3, traitées comme trois gabarits distincts.
+
+Le fichier `lib/modeles-cousp.json` contient, pour chaque page, des mots imprimés servant d'ancres, puis la position de chaque champ DHIS2 : zone d'écriture, cases à cocher ou mots à entourer. Il ne contient que la géométrie et le texte imprimé du formulaire, aucune donnée de patient.
+
+Fonctionnement à la lecture d'un scan ou d'une photo :
+
+1. la page est reconnue par ses titres de section (les pieds de page communs aux trois pages ne suffisent pas) ;
+2. les ancres trouvées dans le texte lu servent à calculer une homographie (moindres carrés avec RANSAC), qui corrige rotation, perspective et échelle d'une photo prise à la main ;
+3. chaque case est recherchée près de sa position attendue, puis on mesure son remplissage ; l'encre bleue est isolée par un masque couleur relatif au papier, ce qui permet d'attribuer une coche ou un cercle à la bonne option ;
+4. les zones manuscrites (dates, heures, nombres, texte) sont lues par le réseau existant ;
+5. les valeurs sont réparties par étape DHIS2 (Notification, Investigation, Prélèvements), et les pages 2 et 3 d'une investigation sont rattachées au dossier créé par la page 1 du même lot.
+
+Mesures sur 6 pages annotées (1 scan de notification, 2 photos de notification, 3 pages d'investigation) :
+
+| Élément | Résultat |
+|---|---|
+| Reconnaissance du bon gabarit | 6/6 |
+| Recalage (ancres retenues) | 31 à 190 par page |
+| Cases cochées et mots entourés | 67/88 (76 %) |
+| Partie date des champs date/heure | 3/7 |
+| Dates, heures et nombres manuscrits | 1/24 |
+| Texte libre manuscrit | 2/17 |
+
+Limites constatées : les mots entourés (« État de santé », symptômes) et certaines questions de la page 2 restent mal attribués ; les valeurs manuscrites sont encore peu fiables, car la zone découpée englobe souvent une partie du libellé imprimé ou de la ligne voisine. Les pages d'investigation mesurées sont aussi celles qui ont servi de référence : le score réel sur de nouvelles copies sera probablement plus bas. Toute valeur proposée doit être vérifiée par l'agent avant enregistrement.

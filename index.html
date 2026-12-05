@@ -493,16 +493,98 @@ async function ocrImage(blob,onp){const w=await ocrWorker(onp);let P=null;try{on
 /* ---- reconnaissance du modèle de fiche ---- */
 const STOP=new Set('date nom noms prenom post numero village sexe age ans mois jours oui non autre autres precisez preciser telephone adresse zone sante aire province ville territoire commune quartier avenue lieu type nombre cas fiche heure le la les de des du et ou en au aux un une est il elle si par pour sur dans avec sans qui que quel quelle quels'.split(' '));
 const kwOf=label=>norm(cleanLabel(label)).split(' ').filter(w=>w.length>=4&&!STOP.has(w));
+/* ================= modèles papier COUSP (fiches imprimées du système de gestion de l'incident MVE) =================
+ Chaque champ DHIS2 est relié au libellé tel qu'il est imprimé sur la fiche (souvent différent du libellé DHIS2).
+ Options : po = mots imprimés des choix (case cochée ou mot entouré) ; row = choix sur la même ligne que l'étiquette ;
+ blk = choix sur n lignes sous l'étiquette, sur toute la largeur ; multi = plusieurs choix possibles ; parts = valeur
+ répartie sur plusieurs zones imprimées (Nom / Post-Nom / Prénom ; date + heure) ; ctx = mot qui doit figurer sur la
+ même ligne (libellés répétés) ; exact = l'étiquette n'est pas le début d'un libellé plus long ; stop = mots imprimés
+ qui ferment la zone d'écriture ; kind = nature de la valeur (date, heure, téléphone, nombre, nom). */
+const ONI={O:'Oui',N:'Non',Inc:'Inc'},ON={O:'Oui',N:'Non'},TF={true:'Oui',false:'Non'},ONS={O:'Oui',N:'Non',SPA:'Ne sait pas'};
+const SYMPT=[['uW3XFH8TQGE','Fièvre',1],['xATq2Gnt48G','Nausées / Vomissements'],['Pjk2zRsdLEv','Diarrhées'],['g2QJ4LWuq1C','Fatigue générale intense'],['Tx8c73ce6aM','Perte d’appétit / anorexie'],
+ ['b8xk2fUpDJW','Douleurs abdominales'],['nWQTYlESutQ','Douleurs thoraciques'],['Md2huYIGTVz','Douleurs musculaires'],['rz62AplSFBq','Douleurs articulaires'],['ZwlwHsvxPA3','Céphalées'],['yyO9jnRFOGi','Toux',1],
+ ['YqB6XFinV96','Difficultés à respirer'],['gYjLHLg4aKl','Difficultés à avaler'],['XVT7aqxKHWr','Mal à la gorge'],['nOO7SYZyiQW','Ictère (conjonctives/gencives/peau)'],['YiPtWfly9Ez','Conjonctivite (œil rouge)'],
+ ['d10KIvpK0EI','Eruptions cutanées'],['ldhjvqenJg7','Hoquet'],['nkfiaF6oPzF','Douleurs retro-orbitaires/photophobie'],['vwS0SsOqCz9','Coma / perte de conscience'],['fjXyHX02I8c','Confusion ou désorientation'],
+ ['HrFOPwqKxoV','Saignements',1],['pwNocbwvO0o','Saignements des gencives'],['P4NtfDfMXGF','Saignements aux sites d’injections'],['N50wDaI6H1r','Saignements du nez (épistaxis)'],['BYkTKut1D8V','Selles rouges ou noires (mélénas)'],
+ ['Gutl308P6Pl','Vomissements sanglants (hématémèses)'],['CAc3ukCz5bO','Vomissement noirâtre (vomito negro)'],['DDqvNQMLhr8','Toux sanglante (hémoptysie)'],['h3S0yXBubcf','Saignements vaginaux en dehors des règles'],
+ ['f0yTueLYdns','Hématomes / Pétéchies / purpura'],['dAz5xxYB17Y','Sang dans les urines (hématurie)'],['iEF9QVbZp7U','Autres signes hémorragiques'],['Zo7ub67Rrgi','Autres signes cliniques non-hémorragiques']];
+const PAPER=[
+ {id:'notif',form:'notif',page:1,pid:'wDFB7FFlYQM',sid:'njs9IDEFVtC',label:'Fiche de notification des cas de MVE (papier COUSP)',marks:['fiche notification cas mve'],f:[
+  ['otfO0yxrBj5',"Numéro d'identification de l'alerte",{stop:['province']}],
+  ['brwGQexOEy6','',{parts:['Date de notification',"Heure de réception de l'alerte"],join:'dt',stops:[['heure'],['date']]}],
+  ['B13G7Ir7bJU','Source de notification',{blk:3,po:{NV:'Numéro vert',COM:'Communauté',CV:'Comité de veille',ESS:'ESS',RECO:'RECO',SBC:'SBC',CT:'CTE/CT',RA:'Recherche active',MO:'Morgue',PoE:'Embarcadère',AU:'Autres'}}],
+  ['GK0zoBqrpAx','',{parts:['Nom','Post-Nom','Prénom'],ctx:'post',join:' ',stops:[['post'],['prenom'],[]]}],
+  ['a4OXn5u2eJy','Sexe',{row:1,circ:1,po:{Masculin:'Masculin',Feminin:'Féminin'}}],
+  ['ANjgCylgyBb','Age',{ctx:'sexe',stop:['ans'],kind:'num'}],
+  ['KqP9ZJ3wvrs','Adresse complète (Village/Rue n°/Quartier/AS/ZS)'],
+  ['Bti2G8YA1tX','N° Téléphone',{ctx:'dds',stop:['dds'],kind:'phone'}],
+  ['uZZDLTjD15t','DDS (jj/mm/aaaa)',{kind:'date'}],
+  ['cb9BbO9GKIu','Lien épidémiologique',{row:1,po:ONS}],
+  ['hGoeTL8ZWJ9','Nom du Chef de famille'],['a3EH65Wv28Z','Nom du Chef de quartier'],
+  ['llJ82cPwy9t','Zone sécurisée',{row:1,po:ONS}],['Vsbquqyb8rA','Zone de réticence',{row:1,po:ONS}],
+  ['WjYvI3l1i1r','Quartier/Village',{ctx:'secteur',stop:['secteur']}],['bbY5IxVUEIi','Secteur (spécifier)'],
+  ['kdOYmDgoyAA',"Nature de l'Alerte",{row:1,po:{Cas:'Cas',DCD:'Décès'}}],['ZBhXK4z0Iax','Date de décès',{kind:'date'}],
+  ['rEMVmX2CvRw','Etat de Santé Actuel',{row:1,multi:1,circ:1,po:{CON:'Conscient',INC:'Inconscient',MAR:'Peut marcher'}}],
+  ['qdhYjojAAXd','Symptômes',{row:1,multi:1,circ:1,po:{FV:'Fièvre',VOM:'Vomissement',FAT:'Fatigue intense',SH:'Saignement',DIA:'Diarrhée',AU:'Autres'}}],
+  ['RSggeyVCdOH',"Heure à laquelle l'équipe d'investigation a été informée",{kind:'time'}],
+  ['mtii0vzD3Kb',"Heure à laquelle l'équipe d'investigation a notifié son arrivée sur le site",{kind:'time'}],
+  ['F0gpBf9R11P','',{parts:["Date d'investigation","Heure d'investigation"],join:'dt',stops:[['heure'],[]]}],
+  ['UQQ5ekCHzM2',"Nom de l'équipe / Investigateur",{stop:['telephone']}],
+  ['JdxPS56YMgc','N° Téléphone',{ctx:'investigateur',kind:'phone'}],
+  ['KhsBtTYkFZd','Alerte',{row:1,ctx:'investiguee',po:{VAL:'Validée',INV:'Invalidée',Enc:'En cours',Ninv:'Non investiguée'}}],
+  ['jHaeHsB6JbW','Si Alerte validée (Cas suspect)',{blk:1,po:{CTE:'Isolée au CTE',PREL:'Prélevé en communauté',RTP:'Refus de transfert',TCTE:'Transfert en cours'}}],
+  ['rrFePJwactM','Commission de prise en charge prévenue',{row:1,circ:1,po:TF}],['PBCSQlnClse','Mobilisation sociale prévenue',{row:1,circ:1,po:TF}],['rOnDzo55GCV','Sécurité prévenue',{row:1,circ:1,po:TF}]]},
+ {id:'inv1',form:'inv',page:1,pid:'wDFB7FFlYQM',sid:'fqrtWpCo7za',label:"Fiche d'investigation de cas de MVE, page 1 (papier COUSP)",marks:['section information sur patient','fiche investigation cas mve identifiant unique'],f:[
+  ['brwGQexOEy6','Date de Notification',{kind:'date',stop:['jj','pays']}],
+  ['GK0zoBqrpAx','Nom, Postnom & Prénom',{stop:['sexe'],kind:'name'}],
+  ['a4OXn5u2eJy','Sexe',{row:1,circ:1,po:{Masculin:'M',Feminin:'F'}}],
+  ['ANjgCylgyBb','Age',{ctx:'sexe',stop:['ans'],kind:'num'}],
+  ['Bti2G8YA1tX','Phone du patient/famille',{stop:['enceinte'],kind:'phone'}],
+  ['hGoeTL8ZWJ9','Nom du Chef de famille',{stop:['phone']}],
+  ['ICpmsUy8ros','Enceinte',{row:1,po:ON}],['dp2w0au7Qq7','Allaitante',{row:1,po:TF}],
+  ['Y0bMBTc85C4','Profession',{blk:4,multi:1,po:{PE:'Planteur/Eleveur',B:'Boucher',CHV:'Chasseur/Vendeur',M:'Mineur',CR:'Chef religieux',C:'Commerçant',T:'Transporteur',PS:'Personnel de santé',AUT:'Autre'}}],
+  ['qhyNPVl5sO5','Autre (précisez le métier)'],
+  ['t4RcYSXmYgW','Statut vaccinal du malade',{row:1,po:ONI}],
+  ['B13G7Ir7bJU',"Source de l'alerte",{row:1,po:{COM:'Communauté',ESS:'Etablissement de soins',RA:'Recherche active',PoE:'PoE/PoC',AU:'Autres'}}],
+  ['o7NC9z4JAts','Etat du patient',{row:1,po:{Cas:'Vivant',DCD:'Décédé'}}],
+  ['uZZDLTjD15t','Date de début de symptômes',{kind:'date'}],
+  ['T3jzcNGXCpa','Température',{stop:['c','thermoflash'],kind:'num'}],
+  ...SYMPT.map(([id,l,ex])=>[id,l,{row:1,po:id==='h3S0yXBubcf'||id==='Zo7ub67Rrgi'?ON:ONI,exact:!!ex}]),
+  ['uZGzl2KBi1n','le malade est-il déjà hospitalisé',{row:1,po:TF}]]},
+ {id:'inv2',form:'inv',page:2,pid:'wDFB7FFlYQM',sid:'fqrtWpCo7za',label:"Fiche d'investigation de cas de MVE, page 2 (papier COUSP)",marks:['section epidemiologie facteurs expositions','contacts avec malade ebola connu suspect','participe des funerailles avant maladie'],f:[
+  ['p5eUR8KeJHG','Zone de Santé',{ctx:'village',stop:['aire']}],['VozWzpB74tH','Aire de Santé',{ctx:'village',stop:['village']}],['fNbQXURODHU','Village/Quartier'],
+  ['iDzMjw0lnH1','déjà été infecté par la MVE dans le passé',{row:1,po:TF}],
+  ['Tzr3SapM9je','eu contacts avec un malade Ebola',{row:1,po:ON}],
+  ['B0ICPgpSNES','participé à des funérailles',{row:1,po:ON}],
+  ['aij5KjjakIz','voyagé en dehors de chez lui',{row:1,po:ON}],
+  ['xuBJZErrEqK','été hospitalisé, a-t-il consulté',{row:1,po:ON}],
+  ['whROCCMrVU8','consulté un tradipraticien',{row:1,po:ON}],
+  ['PydxMCR9fV6','contact direct (chasse, touché, mangé)',{blk:1,po:ON}],
+  ['xd0kjyZk1qQ','piqûre de tique',{row:1,po:ON}]]},
+ {id:'inv3',form:'inv',page:3,pid:'wDFB7FFlYQM',sid:'GO2aLxqhDIS',label:"Fiche d'investigation de cas de MVE, page 3 (papier COUSP)",marks:['section prelevements biologiques laboratoire','fiche notification completee par','statut final patient'],f:[
+  ['aC7D1VntfwF','prélèvement a déjà été soumis',{row:1,po:TF}],
+  ['CxQAC5LkMtn','Date du prélèvement',{kind:'date',stop:['j']}],
+  ['USnTDONKNN8','Type de prélèvement',{blk:4,multi:1,xmax:.52,po:{S:'Sang complet',AP:'Autre prélèvement'}}],
+  ['B5W4ND09mMd','Nom',{ctx:'telephone',stop:['telephone']}],['mLYuLMgjHzk','Téléphone',{ctx:'nom',kind:'phone'}],
+  ['wT7a2J8qqvn','E-mail',{stop:['role']}],['BzXri3eYU3Y','Rôle'],
+  ['ovTLq2KqEyq','Zone de Santé',{ctx:'ees',stop:['ees']}],['wqvwUS91pfl','EES',{ctx:'zone'}],
+  ['yFFKVFqREQw','Informations fournies par',{row:1,po:{P:'Patient',R:'Représentant'}}]]}];
+function paperFields(T){return T.f.map(([id,pl,o])=>{const b=ATT[id]||DE[id];if(!b)return null;return {...b,n:pl||b.n,dn:b.n,pp:o||{}}}).filter(Boolean)}
+function paperMark(T,nl){return T.marks.some(mk=>{const k=mk.split(' ').filter(w=>w.length>=3);return nl.some(l=>k.filter(w=>l.includes(w)).length>=Math.ceil(k.length*.75))})}
+/* heures écrites « 11 h 29 min » : chaque heure possible est alignée sur l'écriture */
+async function timeDecode(P,box){const cands=[];for(let h=0;h<24;h++)for(let m=0;m<60;m++){const mm=String(m).padStart(2,'0'),v=String(h).padStart(2,'0')+':'+mm;for(const hh of new Set([String(h),String(h).padStart(2,'0')])){cands.push({t:hh+'h'+mm,v});cands.push({t:hh+mm,v,prior:.15})}}
+ const b=await atomBest(P,box,cands);return b&&b.score>-3?b:null}
 let TPLS=null;
 function templates(){if(TPLS)return TPLS;TPLS=[];
  for(const p of CFG.p){const pk=kwOf(p.n.replace(/^MVE\s*-\s*/i,''));
   if(!p.ev)TPLS.push({key:p.id+':',pid:p.id,sid:'',label:p.short+' · Inscription',title:pk,own:pk,fields:p.a.map(a=>ATT[a[0]])});
   for(const s of p.s){const sk=kwOf(s.n).filter(w=>!pk.includes(w));TPLS.push({key:p.id+':'+s.id,pid:p.id,sid:s.id,label:p.ev?p.short+' · Fiche':p.short+' · '+s.n,title:sk.length?sk:kwOf(s.n),own:pk,fields:s.d.map(d=>DE[d[0]])})}}
+ for(const T of PAPER){if(!PROG[T.pid])continue;TPLS.push({key:'papier:'+T.id,pid:T.pid,sid:T.sid,label:T.label,title:[],own:[],paper:T,fields:paperFields(T)})}
  return TPLS}
 function scoreTemplate(t,nl){const fs=t.fields.map(f=>({f,k:kwOf(f.n).filter(w=>!(t.sid&&t.own.includes(w)))})).filter(x=>x.k.length);const seen=new Set();let m=0;
  for(const {f,k} of fs){const key=k.join(' ');if(seen.has(key))continue;seen.add(key);if(nl.some(l=>k.filter(w=>l.includes(w)).length>=Math.ceil(k.length*.7)))m++}
- const top=nl.slice(0,6).join(' ');const th=t.title.length?t.title.filter(w=>top.includes(w)).length/t.title.length:0;
- const base=Math.min(1,m/Math.max(3,Math.min(seen.size,10)));return {score:Math.min(1,base*.8+(th>=.6?.25:0)),matched:m,total:seen.size,title:th>=.6}}
+ const top=nl.slice(0,6).join(' ');const th=t.paper?(paperMark(t.paper,nl)?1:0):t.title.length?t.title.filter(w=>top.includes(w)).length/t.title.length:0;
+ const base=Math.min(1,m/Math.max(3,Math.min(seen.size,10)));return {score:t.paper&&th<.6?Math.min(1,base*.8)*.5:Math.min(1,base*.8+(th>=.6?(t.paper?.35:.25):0)),matched:m,total:seen.size,title:th>=.6}}
 function detectTemplate(lines){const nl=lines.map(l=>norm(l.text));return templates().map(t=>({...t,...scoreTemplate(t,nl)})).sort((a,b)=>b.score-a.score||b.matched-a.matched)}
 const RECOG=.35;
 const recognized=d=>d&&d.score>=RECOG&&(d.matched>=2||d.title&&d.matched>=1);
@@ -543,6 +625,11 @@ const sim=(a,b)=>{a=norm(a);b=norm(b);if(!a||!b)return 0;return 1-lev(a,b)/Math.
 async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=OCR_W/bm.width;const w=OCR_W,h=Math.round(bm.height*sc);
  const c0=document.createElement('canvas');c0.width=w;c0.height=h;const x0=c0.getContext('2d',{willReadFrequently:true});x0.drawImage(bm,0,0,w,h);try{bm.close()}catch(e){}
  const d=x0.getImageData(0,0,w,h).data;const g=new Float32Array(w*h);/* gris renforcé pour l'encre bleue (stylos des fiches) : le bleu pâle devient foncé, l'imprimé noir ne change pas */for(let i=0,j=0;i<g.length;i++,j+=4){const r=d[j],b=d[j+2];g[i]=Math.max(0,Math.min(.299*r+.587*d[j+1]+.114*b,r*.9+40,r-.8*Math.max(0,b-r)+10))}
+ /* encre bleue (marques et écriture de l'agent) : bleu nettement au-dessus de la teinte du papier (photos à dominante bleue comprises) */
+ let blue=new Uint8Array(w*h),nBlue=0;{const s1=[],s2=[],s3=[];for(let j=0;j<d.length;j+=28){const l=.299*d[j]+.587*d[j+1]+.114*d[j+2];s3.push(l)}s3.sort((a,b)=>a-b);const Lp=s3[Math.floor(s3.length*.8)]||230;for(let j=0;j<d.length;j+=28){const l=.299*d[j]+.587*d[j+1]+.114*d[j+2];if(l>Lp-25){s1.push(d[j+2]-d[j]);s2.push(d[j+2]-d[j+1])}}s1.sort((a,b)=>a-b);s2.sort((a,b)=>a-b);const m1=s1[s1.length>>1]||0,m2=s2[s2.length>>1]||0;
+  for(let i=0,j=0;i<blue.length;i++,j+=4){const r=d[j],gg=d[j+1],b=d[j+2];const lum=.299*r+.587*gg+.114*b;if(b-r-m1>14&&b-gg-m2>4&&lum<Lp-30&&b-r>=.25*(255-lum))blue[i]=1}
+  const er=new Uint8Array(w*h);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;er[i]=blue[i]&&blue[i-1]&&blue[i+1]&&blue[i-w]&&blue[i+w]?1:0}
+  blue.fill(0);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(er[i]||er[i-1]||er[i+1]||er[i-w]||er[i+w]){blue[i]=1;nBlue++}}}
  /* fond du papier : maximum par blocs de 24 px, lissé, puis division (efface ombres et dégradés) */
  const B=24,bw=Math.ceil(w/B),bh=Math.ceil(h/B);let bg=new Float32Array(bw*bh);
  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const v=[];for(let y=by*B;y<Math.min(h,by*B+B);y+=3)for(let x=bx*B;x<Math.min(w,bx*B+B);x+=3)v.push(g[y*w+x]);v.sort((a,b)=>b-a);bg[by*bw+bx]=v[Math.floor(v.length*.1)]||255}
@@ -554,7 +641,9 @@ async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=O
  let best=0,bestS=-1;for(let a=-6;a<=6.01;a+=.5){const r=a*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r),hist=new Float32Array(sh*2+sw);const off=sw;for(let i=0;i<pts.length;i+=2){const k=Math.round(pts[i+1]*cs-pts[i]*sn)+off;if(k>=0&&k<hist.length)hist[k]++}let s=0;for(const v of hist)s+=v*v;if(s>bestS){bestS=s;best=a}}
  const c1=document.createElement('canvas');c1.width=w;c1.height=h;const x1c=c1.getContext('2d',{willReadFrequently:true});const im=x1c.createImageData(w,h);for(let i=0,j=0;i<nrm.length;i++,j+=4){im.data[j]=im.data[j+1]=im.data[j+2]=nrm[i];im.data[j+3]=255}x1c.putImageData(im,0,0);
  let gray=nrm;if(Math.abs(best)>=.5){const c2=document.createElement('canvas');c2.width=w;c2.height=h;const x2=c2.getContext('2d',{willReadFrequently:true});x2.fillStyle='#fff';x2.fillRect(0,0,w,h);x2.translate(w/2,h/2);x2.rotate(-best*Math.PI/180);x2.drawImage(c1,-w/2,-h/2);
-  const dd=x2.getImageData(0,0,w,h).data;gray=new Uint8ClampedArray(w*h);for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=dd[j]}
+  const dd=x2.getImageData(0,0,w,h).data;gray=new Uint8ClampedArray(w*h);for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=dd[j]
+  if(nBlue){const c3=document.createElement('canvas');c3.width=w;c3.height=h;const x3=c3.getContext('2d',{willReadFrequently:true});const im3=x3.createImageData(w,h);for(let i=0,j=0;i<blue.length;i++,j+=4){const v=blue[i]?0:255;im3.data[j]=im3.data[j+1]=im3.data[j+2]=v;im3.data[j+3]=255}x3.putImageData(im3,0,0);
+   const c4=document.createElement('canvas');c4.width=w;c4.height=h;const x4=c4.getContext('2d',{willReadFrequently:true});x4.fillStyle='#fff';x4.fillRect(0,0,w,h);x4.translate(w/2,h/2);x4.rotate(-best*Math.PI/180);x4.drawImage(c3,-w/2,-h/2);const d4=x4.getImageData(0,0,w,h).data;blue=new Uint8Array(w*h);for(let i=0,j=0;i<blue.length;i++,j+=4)blue[i]=d4[j]<128?1:0}}
  /* binarisation de Sauvola (fenêtre 41 px) */
  const W1=w+1,S1=new Float64Array(W1*(h+1)),S2=new Float64Array(W1*(h+1));for(let y=1;y<=h;y++){let r1=0,r2=0;for(let x=1;x<=w;x++){const v=gray[(y-1)*w+x-1];r1+=v;r2+=v*v;S1[y*W1+x]=S1[(y-1)*W1+x]+r1;S2[y*W1+x]=S2[(y-1)*W1+x]+r2}}
  const bin=new Uint8Array(w*h),R=20;for(let y=0;y<h;y++){const ya=Math.max(0,y-R),yb=Math.min(h,y+R+1);for(let x=0;x<w;x++){const xa=Math.max(0,x-R),xb=Math.min(w,x+R+1),n=(yb-ya)*(xb-xa);
@@ -578,11 +667,11 @@ async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=O
  /* petits points isolés (poussière, restes de pointillés) retirés du masque */
  for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){const i=y*w+x;if(!binC[i])continue;let n=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)n+=binC[i+dy*w+dx];if(n<=3){binC[i]=0;clean[i]=255}}
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const cx=canvas.getContext('2d');const id=cx.createImageData(w,h);for(let i=0,j=0;i<clean.length;i++,j+=4){id.data[j]=id.data[j+1]=id.data[j+2]=clean[i];id.data[j+3]=255}cx.putImageData(id,0,0);
- return {w,h,gray:clean,bin:binC,canvas,angle:best}}
+ return {w,h,gray:clean,bin:binC,canvas,angle:best,blue,hasBlue:nBlue>w*h*.0008}}
 const inkCount=(P,x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(P.w,Math.round(x1));y1=Math.min(P.h,Math.round(y1));let n=0;for(let y=y0;y<y1;y++){const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x]}return n};
 const inkRatio=(P,x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(P.w,Math.round(x1));y1=Math.min(P.h,Math.round(y1));if(x1<=x0||y1<=y0)return 0;let n=0;for(let y=y0;y<y1;y++){const o=y*P.w;for(let x=x0;x<x1;x++)n+=P.bin[o+x]}return n/((x1-x0)*(y1-y0))};
 const WL={num:'0123456789',date:'0123456789/-.',phone:'0123456789+',time:'0123456789:hH',dec:'0123456789.,',name:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÀÂÄÇÉÈÊËÎÏÔÖÙÛÜàâäçéèêëîïôöùûü\'- '};
-const kindOf=f=>lexCat(f)?'name':/INTEGER/.test(f.vt)?'num':['DATE','AGE','DATETIME'].includes(f.vt)?'date':f.vt==='PHONE_NUMBER'?'phone':f.vt==='TIME'?'time':f.vt==='NUMBER'?'dec':(!f.os&&['TEXT'].includes(f.vt)&&NAME_RX.test(norm(f.n)))?'name':'';
+const kindOf=f=>f.pp&&f.pp.kind?f.pp.kind:lexCat(f)?'name':/INTEGER/.test(f.vt)?'num':['DATE','AGE','DATETIME'].includes(f.vt)?'date':f.vt==='PHONE_NUMBER'?'phone':f.vt==='TIME'?'time':f.vt==='NUMBER'?'dec':(!f.os&&['TEXT'].includes(f.vt)&&NAME_RX.test(norm(f.n)))?'name':'';
 /* ---- lecture des chiffres manuscrits : petit réseau entraîné sur MNIST et des écritures variées ---- */
 function normDigit(ink,w,h){/* même algorithme que normalize() de l'entraînement */let x0=w,x1=-1,y0=h,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(ink[y*w+x]>.05){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
  const out=new Float32Array(784);if(x1<0)return out;const cw=x1-x0+1,ch=y1-y0+1,s=20/Math.max(cw,ch),nw=Math.max(1,Math.round(cw*s)),nh=Math.max(1,Math.round(ch*s));
@@ -828,10 +917,12 @@ async function zoneRead(P,box,kind,variant){const T=box.tight||tightBox(P,box);i
 /* étiquettes imprimées : mots de la lecture pleine page qui ressemblent à l'étiquette du champ */
 const LSTOP=new Set(['de','du','la','le','les','et','des','un','une','a','au','l','d','en','il','t','ce','que']);
 function findLabel(lines,f){const toks=norm(cleanLabel(f.n)).split(' ').filter(t=>t.length>=2&&!LSTOP.has(t));if(!toks.length)return null;let best=null;
- lines.forEach((l,li)=>{const ws=(l.words||[]).filter(w=>w.b);if(!ws.length)return;const nw=ws.map(w=>norm(w.t));const hit=[];
+ const ctx=f.pp&&f.pp.ctx?norm(f.pp.ctx):'';
+ lines.forEach((l,li)=>{const ws=(l.words||[]).filter(w=>w.b);if(!ws.length)return;const nw=ws.map(w=>norm(w.t));if(ctx&&!nw.some(x=>x.includes(ctx)))return;const hit=[];
   for(const t of toks){let bj=-1,bs=0;nw.forEach((x,j)=>{if(!x)return;for(const y of [x,...x.split(' ')]){const s=y===t?1:y.includes(t)&&t.length>=4?.9:sim(y,t);if(s>bs){bs=s;bj=j}}});if(bs>=(t.length<=3?.99:.74))hit.push(bj)}
   const sc=hit.length/toks.length;if(sc<(toks.length===1?1:.6))return;const js=[...new Set(hit)].sort((a,b)=>a-b);
   const span=js[js.length-1]-js[0]+1;if(span>toks.length+3)return;let je=js[js.length-1];if(ws[je+1]&&/^[:;.]+$/.test(ws[je+1].t))je++;
+  if(f.pp&&f.pp.exact){const nx=ws[je+1];if(nx&&/^[a-zà-ÿ]{3,}/i.test(nx.t)&&!/^(oui|non|inc|si)/.test(norm(nx.t)))return}
   const bb={x0:Math.min(...js.map(j=>ws[j].b.x0)),x1:ws[je].b.x1,y0:Math.min(...js.map(j=>ws[j].b.y0)),y1:Math.max(...js.map(j=>ws[j].b.y1))};
   const score=sc-(js[0]>2?.05:0)+(ws[je].t.includes(':')?.03:0);if(!best||score>best.score)best={...bb,li,score,firstWord:js[0],lastWord:je}});
  return best}
@@ -843,8 +934,16 @@ function findSquares(P,rx0,ry0,rx1,ry1,H){rx0=Math.max(0,rx0|0);ry0=Math.max(0,r
   let edge=0,per=0;const on=(yy,xx)=>lab[yy*W+xx]===id;for(let x=ax;x<=bx;x++){per+=2;edge+=(on(ay,x)||on(ay+1,x)||on(ay+2,x)?1:0)+(on(by,x)||on(by-1,x)||on(by-2,x)?1:0)}
   for(let y=ay;y<=by;y++){per+=2;edge+=(on(y,ax)||on(y,ax+1)||on(y,ax+2)?1:0)+(on(y,bx)||on(y,bx-1)||on(y,bx-2)?1:0)}if(edge/per>=.4)out.push({x0:rx0+ax,y0:ry0+ay,x1:rx0+bx,y1:ry0+by})}
  return out}
-function readMarks(P,words,opts,zone){const found=[];for(const [code,name] of opts){const toks=norm(name).split(' ').filter(t=>t.length>=2).sort((a,b)=>b.length-a.length);if(!toks.length)continue;const t=toks[0];let bw=null,bs=0;
-  for(const w of words){const n=norm(w.t);const s=Math.max(sim(n,t),n.length>t.length&&n.endsWith(t)?.95:0,t.length>=4&&n.includes(t)?.9:0);if(s>bs){bs=s;bw=w}}
+function readMarks(P,words,opts,zone){const found=[];
+ if(zone&&zone.seq){const ws=[...words].filter(w=>w.b).sort((a,b)=>a.b.x0-b.b.x0);let from=zone.x0;const H0=zone.h;const gap=24*H0;
+  opts.forEach(([code,name],idx)=>{const toks=norm(name).split(' ').filter(t=>t.length>=2||norm(name).length===1);if(!toks.length)return;const t=toks[0];
+   for(const w of ws){if(w.b.x0<from-2)continue;if(w.b.x0>from+gap)break;const n=norm(w.t);const sc=t.length===1?(n===t?1:0):Math.max(sim(n,t),n.length>t.length&&n.endsWith(t)?.95:0,t.length>=3&&n.includes(t)?.9:0);
+    if(sc>=.7){const b={...w.b};if(n.length>t.length&&n.endsWith(t)){const cw=(b.x1-b.x0)/n.length;b.x0=Math.round(b.x1-cw*t.length)}found.push({code,name,b,t:n,idx});from=b.x1;break}}});
+  if(found.length>=2&&found.length<opts.length){const k=found.length,mi=found.reduce((a,o)=>a+o.idx,0)/k,mx=found.reduce((a,o)=>a+o.b.x0,0)/k;let num=0,den=0;for(const o of found){num+=(o.idx-mi)*(o.b.x0-mx);den+=(o.idx-mi)**2}const pitch=den?num/den:0;
+   const wAvg=found.reduce((a,o)=>a+o.b.x1-o.b.x0,0)/k,yA=found.reduce((a,o)=>a+o.b.y0,0)/k,yB=found.reduce((a,o)=>a+o.b.y1,0)/k;
+   if(pitch>H0)opts.forEach(([code,name],idx)=>{if(found.some(o=>o.code===code))return;const x0=Math.round(mx+(idx-mi)*pitch);found.push({code,name,b:{x0,x1:Math.round(x0+wAvg),y0:Math.round(yA),y1:Math.round(yB)},t:'',idx,guess:true})})}}
+ else for(const [code,name] of opts){const toks=norm(name).split(' ').filter(t=>t.length>=2||norm(name).length===1).sort((a,b)=>b.length-a.length);if(!toks.length)continue;const t=toks[0];let bw=null,bs=0;
+  for(const w of words){const n=norm(w.t);const s=t.length===1?(n===t?1:0):Math.max(sim(n,t),n.length>t.length&&n.endsWith(t)?.95:0,t.length>=4&&n.includes(t)?.9:0);if(s>bs){bs=s;bw=w}}
   if(bw&&bs>=.7){let b={...bw.b};const all=norm(name),before=all.indexOf(t);/* option en plusieurs mots : on remonte au premier mot, où se trouve la case */
    if(before>0){const cwid=(b.x1-b.x0)/Math.max(1,t.length);const lim=b.x0-before*cwid*1.8;const left=words.filter(w=>w.b&&w.b.x1<=b.x0+2&&w.b.x0>=lim&&Math.abs((w.b.y0+w.b.y1)/2-(b.y0+b.y1)/2)<(b.y1-b.y0)*.7);if(left.length)b.x0=Math.min(...left.map(w=>w.b.x0));else b.x0=Math.round(b.x0-before*cwid)}
    found.push({code,name,b,t:norm(bw.t)})}}
@@ -859,10 +958,26 @@ function readMarks(P,words,opts,zone){const found=[];for(const [code,name] of op
    for(let y=ay;y<=by;y++){per+=2;edge+=(lab[y*W+ax]===id||lab[y*W+ax+1]===id||lab[y*W+ax+2]===id?1:0)+(lab[y*W+bx]===id||lab[y*W+bx-1]===id||lab[y*W+bx-2]===id?1:0)}
    if(edge/per<.55)continue;const dist=Math.abs((rx0+bx)-o.b.x0);if(!best||dist<best.dist)best={x0:rx0+ax,y0:ry0+ay,x1:rx0+bx,y1:ry0+by,dist}}
   return best};
+ if(zone&&zone.paper){
+  /* fiches papier : deux signaux. 1) remplissage de la case imprimée (croix, coche ou case noircie, toute couleur d'encre) ;
+     2) sur une fiche en couleur, traits bleus classés par forme : une coche compacte compte pour la case d'où elle part
+     (sa pointe basse), un cercle pour le mot qu'il entoure ; une écriture large (nom, commentaire) est ignorée. */
+  const anc=found.map(o=>{const B=boxOf(o),b=o.b;return {o,B,A:B?{x0:B.x0-.5*H,y0:B.y0-.4*H,x1:B.x1+.4*H,y1:B.y1+.55*H}:{x0:b.x0-1.9*H,y0:b.y0-.3*H,x1:b.x0+.4*H,y1:b.y1+.6*H},W:b,n:0}});
+  if(P.hasBlue&&P.blue){const zx0=Math.max(0,Math.min(...anc.map(a=>a.A.x0))-H|0),zx1=Math.min(P.w,Math.max(...anc.map(a=>a.W.x1))+H|0),zy0=Math.max(0,Math.min(...anc.map(a=>a.A.y0))-1.5*H|0),zy1=Math.min(P.h,Math.max(...anc.map(a=>a.A.y1))+1.2*H|0);
+   const ZW=zx1-zx0,ZH=zy1-zy0;if(ZW>4&&ZH>4){const lab=new Int32Array(ZW*ZH);let id=0;
+    for(let y=0;y<ZH;y++)for(let x=0;x<ZW;x++){if(lab[y*ZW+x]||!P.blue[(zy0+y)*P.w+zx0+x])continue;id++;const st=[y*ZW+x];lab[y*ZW+x]=id;let n=0,ax=ZW,bx=0,ay=ZH,by=0,lx=0,ly=-1;
+     while(st.length){const k=st.pop(),yy=(k/ZW)|0,xx=k%ZW;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;if(yy>ly){ly=yy;lx=xx}for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=ZH||nx>=ZW)continue;const q=ny*ZW+nx;if(!lab[q]&&P.blue[(zy0+ny)*P.w+zx0+nx]){lab[q]=id;st.push(q)}}}
+     if(n<20)continue;const X0=zx0+ax,X1=zx0+bx,Y0=zy0+ay,Y1=zy0+by,px=zx0+lx,py=zy0+ly,bw=X1-X0+1,bh=Y1-Y0+1;let tgt=null;
+     if(bw<=2.8*H&&bh<=3*H)tgt=anc.filter(a=>px>=a.A.x0&&px<=a.A.x1&&py>=a.A.y0&&py<=a.A.y1).sort((a,b)=>Math.abs(px-(a.A.x0+a.A.x1)/2)-Math.abs(px-(b.A.x0+b.A.x1)/2))[0];
+     if(!tgt&&bh>=1.1*H)tgt=anc.filter(a=>{const cx=(a.W.x0+a.W.x1)/2,cy=(a.W.y0+a.W.y1)/2;return X0<=a.W.x0+.3*H&&X1>=a.W.x1-.3*H&&Y0<=cy&&Y1>=cy&&bw<=(a.W.x1-a.W.x0)+4*H})[0];
+     if(tgt)tgt.n+=n}}}
+  const sb=anc.map(a=>{let fill=0;if(a.B){const m=Math.max(2,Math.round((a.B.x1-a.B.x0)*.2));fill=inkRatio(P,a.B.x0+m,a.B.y0+m,a.B.x1-m,a.B.y1-m)}return {...a.o,box:!!a.B,s:Math.max(a.n/(H*H),fill>=.15?fill*1.2:0)}}).sort((a,b)=>b.s-a.s);
+  const thr=.06,top=sb[0],sec=sb[1];const picks=sb.filter(o=>o.s>=thr&&o.s>=.35*top.s);
+  if(top.s<thr)return {empty:true,all:sb,picks:[]};if(sec.s<thr||top.s>=2*sec.s)return {code:top.code,margin:top.s-sec.s,all:sb,picks};return {ambiguous:true,all:sb,picks}}
  const sc=found.map(o=>{const B=boxOf(o);let s;if(B){const m=Math.max(3,Math.round((B.x1-B.x0)*.18));s=inkRatio(P,B.x0+m,B.y0+m,B.x1-m,B.y1-m)+.5*inkRatio(P,B.x1,B.y0-1.2*H,B.x1+1.2*H,B.y0)}
   else{const b=o.b,h=H;s=inkRatio(P,b.x0-2.1*h,b.y0-.6*h,b.x0-3,b.y1+.4*h)}
   const b=o.b,h=H;const ring=inkRatio(P,b.x0-.7*h,b.y0-.8*h,b.x1+.7*h,b.y0-.15*h)+inkRatio(P,b.x0-.7*h,b.y1+.15*h,b.x1+.7*h,b.y1+.8*h);return {...o,box:!!B,s:s+ring*.9}}).sort((a,b)=>b.s-a.s);
- const med=sc[Math.floor(sc.length/2)].s,second=sc[1].s,top=sc[0];if(top.s-second>.03&&top.s>med+.03)return {code:top.code,margin:top.s-second};return {ambiguous:true}}
+ const med=sc[Math.floor(sc.length/2)].s,second=sc[1].s,top=sc[0];if(top.s<.05)return {empty:true,all:sc,picks:[]};if(top.s-second>.03&&top.s>med+.03)return {code:top.code,margin:top.s-second,all:sc};return {ambiguous:true,all:sc}}
 /* secours : cases imprimées repérées dans l'ordre de lecture, associées aux options dans le même ordre */
 function marksBySquares(P,opts,z){const sq=findSquares(P,z.x0,z.y0,z.x1,z.y1,z.h);if(sq.length!==opts.length)return null;
  sq.sort((a,b)=>Math.abs(a.y0-b.y0)>z.h?a.y0-b.y0:a.x0-b.x0);const sc=sq.map((B,i)=>{const m=Math.max(3,Math.round((B.x1-B.x0)*.18));return {code:opts[i][0],s:inkRatio(P,B.x0+m,B.y0+m,B.x1-m,B.y1-m)+.5*inkRatio(P,B.x1,B.y0-1.2*z.h,B.x1+1.2*z.h,B.y0)}}).sort((a,b)=>b.s-a.s);
@@ -892,7 +1007,96 @@ function coerce2(f,raw){let v=String(raw||'').trim();if(!v)return '';const k=kin
  if(f.os){const d=coerce(f,v);if(d)return d;let best=null,bs=0;for(const [c,n] of optPairs(f.os)){const s=Math.max(sim(v,n),sim(v,c));if(s>bs){bs=s;best=c}}return bs>=.72?best:''}
  return coerce(f,v)}
 /* extraction : pour chaque champ, la meilleure des lectures candidates */
-async function extractSmart(R,fields){try{await confLoad();await charModel()}catch(e){}const base=extract(R.lines,fields);const byId=Object.fromEntries(base.map(s=>[s.f.id,s]));
+/* lecture d'une zone d'écriture : chiffres, dates, heures, numéros et noms connus, texte ; candidats ajoutés à cands */
+async function zoneCands(P,f,zone,kind,cands){let learnCr=null;zone.tight=tightBox(P,zone);if(!zone.tight)return null;
+
+    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){learnCr=dr;const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)return learnCr}
+     if(kind==='phone'){const kd=await knownDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'tel');if(kd)cands.push({val:coerce2(f,kd.v),raw:kd.t,conf:92,src:'numéro connu',margin:kd.margin})}
+     if(kind==='time'){const td=await timeDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(td)cands.push({val:td.v,raw:td.t,conf:Math.round(Math.max(40,Math.min(92,100+td.score*15))),src:'heure',margin:td.margin})}
+     if(kind==='date'&&f.vt!=='AGE'&&!/naiss/.test(norm(cleanLabel(f.n)))){const dd=await dateDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},f);if(dd&&dd.score>-3.5)cands.push({val:dd.iso,raw:dd.text,conf:Math.round(Math.max(40,Math.min(95,100+dd.score*15))),src:'date',margin:dd.margin})}}
+    for(const variant of ['gray','bin','bold']){const r=await zoneRead(P,zone,kind,variant);if(!r||!r.text)continue;let val=(f.os?coerce2(f,r.text):coerce2(f,r.text));let snapped=null;
+     cands.push({val,raw:r.text,conf:r.conf,src:variant});if(val&&r.conf>=85&&variant==='gray')break}
+    /* noms et lieux : lettres lues par le réseau, rapprochées des noms déjà rencontrés */
+    if(kind==='name'){const T=zone.tight;const cr=await charRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'alpha');if(cr){learnCr=cr;const ld=await lexDecode(f,cr);if(ld)cands.push({val:ld.v,raw:cr.text,conf:ld.conf+20,src:'réseau+lexique'})}
+     {const cat=lexCat(f)||'pers';const kd=await knownDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},cat);if(kd)cands.push({val:kd.v,raw:cr?cr.text:kd.t,conf:88,src:'nom connu',margin:kd.margin})}
+     for(const c of cands.filter(c=>c.val&&c.src!=='réseau+lexique')){const lc=await lexCorrect(f,c.val);if(lc&&norm(lc.v)!==norm(c.val))cands.push({val:lc.v,raw:c.raw,conf:c.conf+(lc.how==='nom connu'?40:25),src:'lexique'})}}
+ return learnCr}
+/* ================= fiches papier : recalage sur une fiche de référence =================
+ lib/modeles-cousp.json donne, pour chaque page de fiche COUSP, les mots imprimés de la fiche de référence (points d'appui),
+ les zones d'écriture et les cases de chaque choix. Les mots imprimés lus sur la fiche scannée sont appariés à ceux de la
+ référence ; une homographie robuste (RANSAC) corrige décalage, rotation, échelle et perspective ; zones et cases sont
+ projetées sur la fiche. Une case cochée est mesurée à sa place connue, même quand l'OCR n'a pas lu le mot « Oui ». */
+let PGEO=null;
+async function paperGeo(){if(PGEO)return PGEO;try{PGEO=await fetch('lib/modeles-cousp.json').then(r=>r.ok?r.json():{})}catch(e){PGEO={}}return PGEO}
+const nzw=t=>norm(t).replace(/[^a-z0-9]/g,'');
+function solveH(src,dst){/* moindres carrés : 8 inconnues, h33 = 1 */const A=[],b=[];for(let i=0;i<src.length;i++){const [x,y]=src[i],[u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v)}
+ const N=Array.from({length:8},()=>new Float64Array(9));for(let r=0;r<A.length;r++)for(let i=0;i<8;i++){for(let j=0;j<8;j++)N[i][j]+=A[r][i]*A[r][j];N[i][8]+=A[r][i]*b[r]}
+ for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(N[r][c])>Math.abs(N[p][c]))p=r;[N[c],N[p]]=[N[p],N[c]];if(Math.abs(N[c][c])<1e-12)return null;for(let r=0;r<8;r++){if(r===c)continue;const k=N[r][c]/N[c][c];for(let j=c;j<9;j++)N[r][j]-=k*N[c][j]}}
+ return [...Array(8)].map((_,i)=>N[i][8]/N[i][i]).concat([1])}
+const hMap=(H,x,y)=>{const w=H[6]*x+H[7]*y+1;return [(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+function hRect(H,r){if(!r)return null;const p=[hMap(H,r[0],r[1]),hMap(H,r[2],r[1]),hMap(H,r[0],r[3]),hMap(H,r[2],r[3])];return {x0:Math.min(...p.map(q=>q[0])),y0:Math.min(...p.map(q=>q[1])),x1:Math.max(...p.map(q=>q[0])),y1:Math.max(...p.map(q=>q[1]))}}
+function paperRegister(R,G){const cnt=new Map(),pos=new Map();for(const l of R.lines)for(const w of l.words||[]){if(!w.b)continue;const k=nzw(w.t);if(k.length<4||!/[a-z]{3}/.test(k))continue;cnt.set(k,(cnt.get(k)||0)+1);pos.set(k,[(w.b.x0+w.b.x1)/2,(w.b.y0+w.b.y1)/2])}
+ const S=[],D=[];for(const [k,x,y] of G.anchors)if(cnt.get(k)===1){S.push([x,y]);D.push(pos.get(k))}
+ if(S.length<8)return null;let best=null,bestIn=[];let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+ for(let it=0;it<400;it++){const ix=new Set();while(ix.size<4)ix.add(Math.floor(rnd()*S.length));const id=[...ix];const H=solveH(id.map(i=>S[i]),id.map(i=>D[i]));if(!H)continue;
+  const inl=[];for(let i=0;i<S.length;i++){const [u,v]=hMap(H,...S[i]);if(Math.hypot(u-D[i][0],v-D[i][1])<14)inl.push(i)}if(inl.length>bestIn.length){bestIn=inl;best=H}}
+ if(bestIn.length<10)return null;const H=solveH(bestIn.map(i=>S[i]),bestIn.map(i=>D[i]))||best;
+ const sc=Math.sqrt(Math.abs(H[0]*H[4]-H[1]*H[3]));return {H,inliers:bestIn.length,total:S.length,scale:sc}}
+/* scores des choix d'un champ : remplissage de la case (toute encre) et traits bleus attribués à une seule case ou à un mot entouré */
+function paperMarks(P,anc,H){
+ if(P.hasBlue&&P.blue&&anc.length){const zx0=Math.max(0,Math.min(...anc.map(a=>a.A.x0))-H|0),zx1=Math.min(P.w,Math.max(...anc.map(a=>a.W.x1))+H|0),zy0=Math.max(0,Math.min(...anc.map(a=>a.A.y0))-1.5*H|0),zy1=Math.min(P.h,Math.max(...anc.map(a=>a.A.y1))+1.2*H|0);
+  const ZW=zx1-zx0,ZH=zy1-zy0;if(ZW>4&&ZH>4){const lab=new Int32Array(ZW*ZH);let id=0;
+   for(let y=0;y<ZH;y++)for(let x=0;x<ZW;x++){if(lab[y*ZW+x]||!P.blue[(zy0+y)*P.w+zx0+x])continue;id++;const st=[y*ZW+x];lab[y*ZW+x]=id;let n=0,ax=ZW,bx=0,ay=ZH,by=0,lx=0,ly=-1;
+    while(st.length){const k=st.pop(),yy=(k/ZW)|0,xx=k%ZW;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;if(yy>ly){ly=yy;lx=xx}for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=ZH||nx>=ZW)continue;const q=ny*ZW+nx;if(!lab[q]&&P.blue[(zy0+ny)*P.w+zx0+nx]){lab[q]=id;st.push(q)}}}
+    if(n<20)continue;const X0=zx0+ax,X1=zx0+bx,Y0=zy0+ay,Y1=zy0+by,px=zx0+lx,py=zy0+ly,bw=X1-X0+1,bh=Y1-Y0+1;let tgt=null;
+    if(bw<=2.8*H&&bh<=3*H)tgt=anc.filter(a=>!a.circ&&px>=a.A.x0&&px<=a.A.x1&&py>=a.A.y0&&py<=a.A.y1).sort((a,b)=>Math.abs(px-(a.A.x0+a.A.x1)/2)-Math.abs(px-(b.A.x0+b.A.x1)/2))[0];
+    if(!tgt&&bh>=1.1*H)tgt=anc.filter(a=>{const cy=(a.W.y0+a.W.y1)/2;return X0<=a.W.x0+.4*H&&X1>=a.W.x1-.4*H&&Y0<=cy&&Y1>=cy&&bw<=(a.W.x1-a.W.x0)+4*H})[0];
+    if(tgt)tgt.n+=n}}}
+ const ring=a=>{const W=a.W,p=.25*H,q=.85*H;return (inkRatio(P,W.x0,W.y0-q,W.x1,W.y0-p)+inkRatio(P,W.x0,W.y1+p,W.x1,W.y1+q))/2};
+ /* anneau bleu autour du mot (cercle ouvert ou débordant compris) : au-dessus, à gauche, à droite, un peu au-dessous */
+ const bl=(x0,y0,x1,y1)=>{x0=Math.max(0,x0|0);y0=Math.max(0,y0|0);x1=Math.min(P.w,x1|0);y1=Math.min(P.h,y1|0);if(x1<=x0||y1<=y0)return 0;let n=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)n+=P.blue[y*P.w+x];return n/((x1-x0)*(y1-y0))};
+ const ringB=a=>{const W=a.W;return (bl(W.x0-.2*H,W.y0-.9*H,W.x1+.2*H,W.y0-.1*H)+bl(W.x0-.7*H,W.y0-.3*H,W.x0-.05*H,W.y1+.3*H)+bl(W.x1+.05*H,W.y0-.3*H,W.x1+.7*H,W.y1+.3*H)+bl(W.x0,W.y1+.1*H,W.x1,W.y1+.5*H))/4};
+ const rb=anc.map(a=>a.circ&&P.hasBlue&&P.blue?ringB(a):0);
+ const rg=anc.map(a=>a.circ?ring(a):0),rgMin=Math.min(...rg);
+ return anc.map((a,i)=>{let fill=0;if(a.B){let B=a.B;const cx=(B.x0+B.x1)/2,cy=(B.y0+B.y1)/2,bw=B.x1-B.x0;
+   /* le carré imprimé le plus proche de la position projetée : l'intérieur est mesuré sans son contour */
+   const sq=findSquares(P,cx-1.2*bw,cy-1.2*bw,cx+1.2*bw,cy+1.2*bw,Math.max(8,bw*.8)).sort((u,v)=>Math.hypot((u.x0+u.x1)/2-cx,(u.y0+u.y1)/2-cy)-Math.hypot((v.x0+v.x1)/2-cx,(v.y0+v.y1)/2-cy))[0];
+   if(sq&&Math.hypot((sq.x0+sq.x1)/2-cx,(sq.y0+sq.y1)/2-cy)<.8*bw){const m=Math.max(2,Math.round((sq.x1-sq.x0)*.22));fill=inkRatio(P,sq.x0+m,sq.y0+m,sq.x1-m,sq.y1-m)}
+   /* pas de carré retrouvé (case couverte par une grosse coche, ou position approchée) : pas de mesure de remplissage, la coche bleue décide */}
+  const rs=a.circ&&rg[i]>=.06&&rg[i]>=2*Math.max(.01,rgMin)?rg[i]:0;
+  return {code:a.code,name:a.name,s:Math.max(a.n/(H*H),fill>=.18?fill*1.2:0,rs*1.5,rb[i]>=.05?rb[i]*2.5:0)}}).sort((a,b)=>b.s-a.s)}
+async function extractPaperGeo(R,t,only){const G=(await paperGeo())[t.paper.id];if(!G)return null;const reg=paperRegister(R,G);if(!reg)return null;
+ try{await confLoad();await charModel()}catch(e){}let P=R.prep;if(!P&&R.blob){try{P=await prepImage(R.blob)}catch(e){P=null}}if(!P)return null;
+ const H=Math.max(14,G.lh*reg.scale),out=[];
+ for(const g of G.fields){const f=t.fields.find(x=>x.id===g.id);if(!f||only&&!only.has(f.id))continue;
+  if(g.opts){const anc=g.opts.filter(o=>o.word).map(o=>{const W=hRect(reg.H,o.word),B=o.box?hRect(reg.H,o.box):null;return {code:o.code,name:(f.pp.po||{})[o.code]||o.code,W,B,circ:g.circ,n:0,A:B?{x0:B.x0-.5*H,y0:B.y0-.4*H,x1:B.x1+.4*H,y1:B.y1+.55*H}:{x0:W.x0-1.9*H,y0:W.y0-.3*H,x1:W.x0+.4*H,y1:W.y1+.6*H}}});
+   if(anc.length<1)continue;const sb=paperMarks(P,anc,H);const thr=.06,top=sb[0],sec=sb[1]||{s:0};let val='',raw='',conf=0;
+   if(g.multi){const pk=sb.filter(o=>o.s>=thr&&o.s>=.35*top.s);if(pk.length){val=pk.map(o=>o.code).join(',');raw=pk.map(o=>o.name).join(', ');conf=80}}
+   else if(top.s>=thr&&(sec.s<thr||top.s>=2*sec.s)){val=top.code;raw=top.name;conf=top.s>=.15?90:72}
+   else if(top.s>=thr){out.push({f,val:'',raw:sb.slice(0,2).map(o=>o.name).join(' ou '),sc:1,conf:30,disp:'',issues:[{f:f.id,lvl:'warn',t:'Plusieurs cases marquées',m:'choisir la bonne case'}],alts:sb.slice(0,2).map(o=>o.code),src:'case cochée',learn:null,cands:[]});continue}
+   if(val){const issues=conf<80?[{f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'}]:[];out.push({f,val,raw,sc:1,conf,disp:f.os?showVal(f,val):val,issues,alts:[],src:'case cochée',learn:null,cands:[]})}continue}
+  const zones=g.parts?g.parts.map((z,i)=>z?{z,kind:(g.kinds||[])[i]||'name',i}:null).filter(Boolean):g.zone?[{z:g.zone,kind:g.kind||kindOf(f)}]:[];const parts=[];
+  for(const {z,kind,i} of zones){const zr=hRect(reg.H,z);/* la ligne d'écriture est celle de l'étiquette (bas de la zone) : la bande d'encre est cherchée à partir de là */const zone={x0:zr.x0,y0:zr.y0,x1:zr.x1,y1:zr.y1,cy:zr.y1-.85*H};if(inkCount(P,zone.x0,zone.y0,zone.x1,zone.y1)<Math.max(90,H*H*.15)){parts.push(null);continue}
+   const ff=g.parts?{...f,id:f.id+'§'+i,vt:g.join==='dt'?(i?'TIME':'DATE'):'TEXT',os:null,pp:{kind}}:f;const cands=[];const lc=await zoneCands(P,ff,zone,kind,cands);
+   const it=pickCand(ff,cands,1,false,kind,lc);parts.push(it)}
+  if(!g.parts){if(parts[0])out.push({...parts[0],f});continue}
+  if(!parts.some(Boolean))continue;let val='',raw=parts.map(p=>p?p.raw||'':'').join(' ').trim();
+  if(g.join==='dt'){const d=parts[0]&&parts[0].val,tm=parts[1]&&parts[1].val;val=d?d+'T'+(tm||'00:00')+':00':''}else val=parts.map(p=>p&&(p.val||p.raw)||'').filter(Boolean).join(' ');
+  out.push({f,val,raw,sc:1,conf:Math.min(...parts.filter(Boolean).map(p=>p.conf)),disp:val,issues:parts.flatMap(p=>p?p.issues.map(q=>({...q,f:f.id})):[]),alts:[],src:parts.filter(Boolean).map(p=>p.src).join('+'),learn:null,cands:[]})}
+ out.reg=reg;return out}
+/* meilleur candidat d'un champ (votes, contrôles de vraisemblance, source) */
+function pickCand(f,cands,sc,isOpt,kind,learnCr){
+  if(!cands.length)return null;
+  const votes={};for(const c of cands)if(c.val)votes[norm(c.val)]=(votes[norm(c.val)]||0)+1;
+  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)+(c.src==='lexique'||c.src==='réseau+lexique'?50:0)+(c.src==='date'?60+(c.margin>=.15?40:0):0)+(c.src==='numéro connu'?160:0)+(c.src==='nom connu'?90:0)+(c.src==='heure'?70:0)};
+  cands.sort((a,b)=>scoreOf(b)-scoreOf(a));const w=cands[0];if(!w.val&&!w.raw)return null;
+  const line={conf:w.conf,words:[]};const issues=ocrIssues(f,w.raw,w.val,line);if(w.src==='case cochée'&&w.conf<80)issues.push({f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'});
+  const alts=[...new Set(cands.filter(c=>c.val&&c.val!==w.val).map(c=>c.val))].slice(0,3);
+  return {f,val:w.val,raw:w.raw,sc,conf:w.conf,disp:w.val?(f.os?showVal(f,w.val):w.val):w.raw,issues,alts,src:w.src,learn:isOpt?null:{mode:kind==='name'?'alpha':learnCr&&learnCr.mode==='num'?'num':'text',cr:learnCr},cands:cands.map(c=>({v:c.val,r:c.raw,c:c.conf,s:c.src,m:c.min,score:Math.round(scoreOf(c))}))}}
+async function extractSmart(R,fields0){try{await confLoad();await charModel()}catch(e){}
+ /* champs composés (Nom / Post-Nom / Prénom ; date + heure) : une zone par libellé imprimé, réunies à la fin */
+ const fields=fields0.flatMap(f=>!(f.pp&&f.pp.parts)?[f]:f.pp.parts.map((pl,i)=>({...f,id:f.id+'§'+i,n:pl,vt:f.pp.join==='dt'?(i?'TIME':'DATE'):'TEXT',os:null,pp:{ctx:f.pp.ctx,stop:(f.pp.stops||[])[i],kind:f.pp.join==='dt'?(i?'time':'date'):'name'},par:f})));
+ const base=extract(R.lines,fields);const byId=Object.fromEntries(base.map(s=>[s.f.id,s]));
  let P=R.prep;if(!P&&R.blob){try{P=await prepImage(R.blob)}catch(e){P=null}}
  if(!P||!R.lines.some(l=>l.words&&l.words.some(w=>w.b)))return base;
  const labs=[];for(const f of fields){if(['COORDINATE','ORGANISATION_UNIT'].includes(f.vt))continue;const L=findLabel(R.lines,f);if(L)labs.push({f,L})}
@@ -901,36 +1105,33 @@ async function extractSmart(R,fields){try{await confLoad();await charModel()}cat
  keep.sort((a,b)=>a.L.y0-b.L.y0);const out=[];
  for(let i=0;i<keep.length;i++){const {f,L}=keep[i];const h=Math.max(18,L.y1-L.y0);
   const prev=keep.filter(o=>o.L.y1<L.y0-h*.5).map(o=>o.L.y1).reduce((a,b)=>Math.max(a,b),0);const next=keep.filter(o=>o.L.y0>L.y1+h*.5).map(o=>o.L.y0).reduce((a,b)=>Math.min(a,b),P.h);
-  const right=keep.filter(o=>o!==keep[i]&&Math.abs(o.L.y0-L.y0)<h&&o.L.x0>L.x1).map(o=>o.L.x0).reduce((a,b)=>Math.min(a,b),P.w-8);
+  let right=keep.filter(o=>o!==keep[i]&&Math.abs(o.L.y0-L.y0)<h&&o.L.x0>L.x1).map(o=>o.L.x0).reduce((a,b)=>Math.min(a,b),P.w-8);
+  if(f.pp&&f.pp.stop&&f.pp.stop.length){const lw=(R.lines[L.li].words||[]).filter(w=>w.b&&w.b.x0>L.x1+4);const st=lw.find(w=>f.pp.stop.some(t=>norm(w.t).replace(/[^a-z0-9]/g,'').startsWith(t)));if(st)right=Math.min(right,st.b.x0-4)}
   const zy0=Math.max(L.y0-1.4*h,(prev+L.y0)/2),zy1=Math.min(L.y1+1.2*h,(L.y1+next)/2);const cands=[];
   const isOpt=f.os||f.vt==='BOOLEAN'||f.vt==='TRUE_ONLY';let ambig=false;
-  if(isOpt){const opts=f.os?optPairs(f.os):f.vt==='BOOLEAN'?[['true','Oui'],['false','Non']]:[['true','Oui']];
-   const ws=R.lines.flatMap(l=>(l.words||[]).filter(w=>w.b&&w.b.y0>=zy0-h&&w.b.y1<=Math.min(next,L.y1+3.5*h)&&w.b.x0>=L.x1-4));
-   const mk=readMarks(P,ws,opts,{x0:L.x1-4,y0:L.y0-.8*h,x1:right,y1:Math.min(next-2,L.y1+3.5*h),h});if(mk&&mk.ambiguous)ambig=true;else if(mk)cands.push({val:mk.code,raw:(opts.find(o=>o[0]===mk.code)||[])[1]||mk.code,conf:mk.margin>.08?90:70,src:'case cochée'})}
+  if(isOpt){const pp=f.pp||{};const opts=pp.po?Object.entries(pp.po):f.os?optPairs(f.os):f.vt==='BOOLEAN'?[['true','Oui'],['false','Non']]:[['true','Oui']];
+   const xmax=pp.xmax?P.w*pp.xmax:P.w;let ws,zn;
+   if(pp.row){ws=R.lines.flatMap(l=>(l.words||[]).filter(w=>{if(!w.b)return false;const cy=(w.b.y0+w.b.y1)/2;return cy>=L.y0-.6*h&&cy<=L.y1+.6*h&&w.b.x0>=L.x1-4&&w.b.x1<=right+4}));zn={x0:L.x1-4,y0:L.y0-.8*h,x1:right,y1:L.y1+.8*h,h,seq:1,paper:!!pp.po}}
+   else if(pp.blk){const yb=L.y1+pp.blk*1.75*h;ws=R.lines.flatMap(l=>(l.words||[]).filter(w=>w.b&&w.b.y0>=L.y0-.6*h&&w.b.y1<=yb&&w.b.x1<=xmax&&!(w.b.y1<=L.y1+.3*h&&w.b.x1<L.x1)));zn={x0:0,y0:L.y0-.6*h,x1:xmax,y1:yb,h,paper:!!pp.po}}
+   else{ws=R.lines.flatMap(l=>(l.words||[]).filter(w=>w.b&&w.b.y0>=zy0-h&&w.b.y1<=Math.min(next,L.y1+3.5*h)&&w.b.x0>=L.x1-4));zn={x0:L.x1-4,y0:L.y0-.8*h,x1:right,y1:Math.min(next-2,L.y1+3.5*h),h}}
+   if(pp.po&&zn)zn.paper=true;const mk=readMarks(P,ws,opts,zn);
+   if(mk&&mk.empty){}
+   else if(pp.multi&&mk&&mk.all&&mk.all.length>=2){const sc=mk.all,lo=Math.min(...sc.map(o=>o.s));const pick=mk.picks||sc.filter(o=>o.s>=Math.max(.06,lo+.06));if(pick.length&&pick.length<sc.length)cands.push({val:pick.map(o=>o.code).join(','),raw:pick.map(o=>o.name).join(', '),conf:80,src:'case cochée'})}
+   else if(mk&&mk.ambiguous)ambig=true;else if(mk&&mk.code)cands.push({val:mk.code,raw:(opts.find(o=>o[0]===mk.code)||[])[1]||mk.code,conf:mk.margin>.08?90:70,src:'case cochée'})}
   let learnCr=null;const kind=kindOf(f);let empty=inkCount(P,L.x1+6,zy0,right,zy1)<Math.max(90,h*h*.12);
-  if(!ambig&&(!isOpt||!cands.length)){for(const zone of [{x0:L.x1+6,y0:zy0,x1:right,y1:zy1,cy:(L.y0+L.y1)/2}]){if(empty)break;zone.tight=tightBox(P,zone);if(!zone.tight)break;
-    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){learnCr=dr;const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)break}
-     if(kind==='phone'){const kd=await knownDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'tel');if(kd)cands.push({val:coerce2(f,kd.v),raw:kd.t,conf:92,src:'numéro connu',margin:kd.margin})}
-     if(kind==='date'&&f.vt!=='AGE'&&!/naiss/.test(norm(cleanLabel(f.n)))){const dd=await dateDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},f);if(dd&&dd.score>-3.5)cands.push({val:dd.iso,raw:dd.text,conf:Math.round(Math.max(40,Math.min(95,100+dd.score*15))),src:'date',margin:dd.margin})}}
-    for(const variant of ['gray','bin','bold']){const r=await zoneRead(P,zone,kind,variant);if(!r||!r.text)continue;let val=(f.os?coerce2(f,r.text):coerce2(f,r.text));let snapped=null;
-     cands.push({val,raw:r.text,conf:r.conf,src:variant});if(val&&r.conf>=85&&variant==='gray')break}
-    /* noms et lieux : lettres lues par le réseau, rapprochées des noms déjà rencontrés */
-    if(kind==='name'){const T=zone.tight;const cr=await charRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'alpha');if(cr){learnCr=cr;const ld=await lexDecode(f,cr);if(ld)cands.push({val:ld.v,raw:cr.text,conf:ld.conf+20,src:'réseau+lexique'})}
-     {const cat=lexCat(f)||'pers';const kd=await knownDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},cat);if(kd)cands.push({val:kd.v,raw:cr?cr.text:kd.t,conf:88,src:'nom connu',margin:kd.margin})}
-     for(const c of cands.filter(c=>c.val&&c.src!=='réseau+lexique')){const lc=await lexCorrect(f,c.val);if(lc&&norm(lc.v)!==norm(c.val))cands.push({val:lc.v,raw:c.raw,conf:c.conf+(lc.how==='nom connu'?40:25),src:'lexique'})}}}
+  if(!ambig&&!(isOpt&&f.pp&&f.pp.po)&&(!isOpt||!cands.length)){if(!empty)learnCr=await zoneCands(P,f,{x0:L.x1+6,y0:zy0,x1:right,y1:zy1,cy:(L.y0+L.y1)/2},kind,cands);
    if(empty&&!isOpt&&L.x1>P.w*.55){const z2={x0:L.x0,y0:L.y1+2,x1:P.w-8,y1:Math.min(next-2,L.y1+2.6*h)};if(inkCount(P,z2.x0,z2.y0,z2.x1,z2.y1)>=Math.max(90,h*h*.12)){const r=await zoneRead(P,z2,kind,'gray');if(r&&r.text){const val=coerce2(f,r.text);cands.push({val,raw:r.text,conf:r.conf,src:'dessous'});empty=false}}}}
-  const b=byId[f.id];if(b&&!ambig)cands.push({val:b.val,raw:b.raw,conf:b.conf,src:'page'});
+  const b=byId[f.id];if(b&&!ambig&&!(isOpt&&f.pp&&f.pp.po))cands.push({val:b.val,raw:b.raw,conf:b.conf,src:'page'});
   {const labs=fields.map(x=>norm(cleanLabel(x.n))).filter(x=>x.length>=6);for(let k=cands.length-1;k>=0;k--){const r=norm(cands[k].raw||'');if(r.length>=6&&labs.some(l=>sim(r,l)>=.75||l.includes(r)&&r.length>=8))cands.splice(k,1)}}
   if(!cands.length)continue;
-  const votes={};for(const c of cands)if(c.val)votes[norm(c.val)]=(votes[norm(c.val)]||0)+1;
-  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)+(c.src==='lexique'||c.src==='réseau+lexique'?50:0)+(c.src==='date'?60+(c.margin>=.15?40:0):0)+(c.src==='numéro connu'?160:0)+(c.src==='nom connu'?90:0)};
-  cands.sort((a,b)=>scoreOf(b)-scoreOf(a));const w=cands[0];if(!w.val&&!w.raw)continue;
-  const line={conf:w.conf,words:[]};const issues=ocrIssues(f,w.raw,w.val,line);if(w.src==='case cochée'&&w.conf<80)issues.push({f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'});
-  const alts=[...new Set(cands.filter(c=>c.val&&c.val!==w.val).map(c=>c.val))].slice(0,3);
-  out.push({f,val:w.val,raw:w.raw,sc:L.score,conf:w.conf,disp:w.val?(f.os?showVal(f,w.val):w.val):w.raw,issues,alts,src:w.src,learn:isOpt?null:{mode:kind==='name'?'alpha':learnCr&&learnCr.mode==='num'?'num':'text',cr:learnCr},cands:cands.map(c=>({v:c.val,r:c.raw,c:c.conf,s:c.src,m:c.min,score:Math.round(scoreOf(c))}))})}
+  {const it=pickCand(f,cands,L.score,isOpt,kind,learnCr);if(it)out.push(it)}}
  /* lecture de secours seulement si l'étiquette du champ n'est pas sur une ligne déjà attribuée à un autre champ */
- const usedL=new Set(keep.map(k=>k.L.li));for(const s of base){if(out.some(o=>o.f.id===s.f.id))continue;const L=findLabel(R.lines,s.f);if(L&&usedL.has(L.li))continue;out.push(s)}
- return out}
+ const usedL=new Set(keep.map(k=>k.L.li));for(const s of base){if(s.f.par||s.f.pp&&(s.f.pp.po||s.f.pp.kind))continue;if(out.some(o=>o.f.id===s.f.id))continue;const L=findLabel(R.lines,s.f);if(L&&usedL.has(L.li))continue;out.push(s)}
+ return joinParts(out,fields0)}
+function joinParts(out,fields0){const res=out.filter(s=>!s.f.par);for(const f of fields0){if(!(f.pp&&f.pp.parts))continue;const ps=f.pp.parts.map((_,i)=>out.find(s=>s.f.id===f.id+'§'+i));if(!ps.some(p=>p&&(p.val||p.raw)))continue;
+  let val='',raw=ps.map(p=>p?p.raw||'':'').join(' ').trim();if(f.pp.join==='dt'){const d=ps[0]&&ps[0].val,t=ps[1]&&ps[1].val;val=d?d+'T'+(t||'00:00')+':00':''}else val=ps.map(p=>p&&(p.val||p.raw)||'').filter(Boolean).join(' ');
+  const issues=ps.flatMap(p=>p?p.issues.map(q=>({...q,f:f.id})):[]);res.push({f,val,raw,sc:Math.max(...ps.map(p=>p?p.sc:0)),conf:Math.min(...ps.filter(Boolean).map(p=>p.conf)),disp:val,issues,alts:[],src:ps.filter(Boolean).map(p=>p.src).join('+'),learn:null,cands:[]})}
+ return res}
 
 /* ---- contrôle qualité d'un dossier ou d'un événement ---- */
 const QLV={OK:'OK',WARN:'À vérifier',ERR:'Erreur'};
@@ -963,12 +1164,15 @@ async function scanSheet(file,fields,pre,after,tplKey){const z=$('#ocrZ');z.inne
  let blob;try{blob=await shrink(file)}catch(e){blob=file}const u=URL.createObjectURL(blob);
  const prog=m=>{const s=$('#ocrS'),b=$('#ocrB');if(!s)return;s.textContent={'loading tesseract core':'Chargement du moteur OCR','loading language traineddata':'Chargement du français','initializing api':'Initialisation','recognizing text':'Lecture de la fiche'}[m.status]||m.status;if(b)b.style.width=Math.round((m.progress||0)*100)+'%'};
  let R;try{R=await ocrImage(blob,prog)}catch(e){z.innerHTML=`<p class="err">OCR impossible (${esc(e.message||e)}). Vous pouvez joindre la photo et saisir à la main.</p>`;PENDING_PHOTOS.push({blob,text:''});return}
- const det=detectTemplate(R.lines);const mine=det.find(d=>d.key===tplKey);const best=det[0];
+ const det=detectTemplate(R.lines);let mine=det.find(d=>d.key===tplKey);const best=det[0];
+ {const [pid,sid]=tplKey.split(':');const ids=new Set(fields.map(f=>f.id));const pap=det.find(d=>d.paper&&d.pid===pid&&(d.sid===sid||!sid)&&recognized(d));
+  if(pap){const pf=pap.fields.filter(f=>ids.has(f.id));if(pf.length>=2&&(!recognized(mine)||pap.score>=mine.score-.05)){fields=pf;mine={...pap,key:tplKey}}}}
  if(!recognized(mine)||(best.key!==tplKey&&best.score>mine.score+.25)){
   const choice=await dialog(`<h3>La fiche ne correspond pas au modèle attendu</h3><p>Modèle du formulaire : <b>${esc(mine?.label||'')}</b> (concordance ${Math.round((mine?.score||0)*100)} %, ${mine?.matched||0} champ(s) retrouvé(s)).</p>${recognized(best)&&best.key!==tplKey?`<p>Elle ressemble plutôt à : <b>${esc(best.label)}</b> (${Math.round(best.score*100)} %).</p>`:'<p>Aucun modèle connu n\u2019a été reconnu : fiche d\u2019un autre type, photo floue ou mal cadrée.</p>'}<img src="${u}" alt="Fiche" style="max-width:100%;max-height:240px;border-radius:8px">`,[['Annuler le scan','no'],['Continuer quand même','yes','p']]);
   if(choice!=='yes'){z.innerHTML='<p class="small mut">Scan annulé : la photo n\u2019a pas été jointe.</p>';return}}
  PENDING_PHOTOS.push({blob,text:R.text,conf:R.conf,tpl:mine?.label||''});
- {const s=$('#ocrS');if(s)s.textContent='Lecture des écritures manuscrites…'}let sug;try{sug=await extractSmart(R,fields)}catch(e){console.warn(e);sug=extract(R.lines,fields)}R.prep=null;{const pk=learnPack(sug);if(pk&&PENDING_PHOTOS.length)PENDING_PHOTOS[PENDING_PHOTOS.length-1].learn=pk}
+ {const s=$('#ocrS');if(s)s.textContent='Lecture des écritures manuscrites…'}let sug=null;if(mine&&mine.paper){try{sug=await extractPaperGeo(R,mine,new Set(fields.map(f=>f.id)))}catch(e){console.warn(e);sug=null}}
+ if(!sug){try{sug=await extractSmart(R,fields)}catch(e){console.warn(e);sug=extract(R.lines,fields)}}R.prep=null;{const pk=learnPack(sug);if(pk&&PENDING_PHOTOS.length)PENDING_PHOTOS[PENDING_PHOTOS.length-1].learn=pk}
  z.innerHTML=`<div style="margin-top:12px" class="grid"><div><img src="${u}" alt="Fiche scannée" style="width:100%;border-radius:8px;border:1px solid var(--line)"><p class="small ${R.conf<60?'wrn':'mut'}">Modèle : ${esc(mine?.label||'')} · concordance ${Math.round((mine?.score||0)*100)} % · qualité de lecture ${R.conf} %</p><details><summary class="small">Texte lu</summary><pre class="ocr">${esc(R.text)}</pre></details></div>
  <div>${sug.length?`<p style="margin-top:0"><b>${sug.length} valeur(s) proposée(s)</b> <span class="small mut">à vérifier avant d'appliquer</span></p><div class="sug">${sug.map((s,i)=>`<input type="checkbox" id="sg${i}" ${s.val&&!s.issues.some(q=>q.lvl==='err')?'checked':''} style="width:20px;height:20px;margin-top:10px"><label for="sg${i}"><span class="small mut">${esc(cleanLabel(s.f.n))}${s.src==='case cochée'?' · case cochée':s.src==='chiffres'?' · chiffres manuscrits':''}</span><input class="i" id="sv${i}" value="${esc(s.disp)}" ${s.alts&&s.alts.length?`list="sa${i}"`:''}>${s.alts&&s.alts.length?`<datalist id="sa${i}">${s.alts.map(v=>`<option value="${esc(s.f.os?showVal(s.f,v):v)}">`).join('')}</datalist><span class="small mut">Autres lectures possibles : ${s.alts.map(v=>esc(s.f.os?showVal(s.f,v):v)).join(' · ')}</span>`:''}${s.issues.map(q=>`<div class="${q.lvl==='err'?'err':'wrn'}">${esc(q.t+(q.m?' : '+q.m:''))}</div>`).join('')}</label>`).join('')}</div><div class="row" style="margin-top:10px"><button class="btn p s" id="apply" type="button">Appliquer au formulaire</button></div>`:'<p class="mut">Aucune valeur extraite. La photo est jointe ; complétez à la main.</p>'}</div></div>`;
  if(sug.length)$('#apply').onclick=()=>{let n=0;sug.forEach((s,i)=>{if(!$('#sg'+i).checked)return;const typed=$('#sv'+i).value;const v=coerce(s.f,typed);if(v!==''){setField(s.f,pre,v);n++;if(typed===s.disp){PENDING_OCR.vals[s.f.id]=v;PENDING_OCR.qc=PENDING_OCR.qc.filter(q=>q.f!==s.f.id).concat(s.issues)}}});after&&after();toast(n+' champ(s) pré-rempli(s) : vérifiez avant d\u2019enregistrer')}}
@@ -1014,20 +1218,35 @@ function batchEnd(){const ok=BATCH.filter(r=>r.status==='ok');const rej=BATCH.fi
  const by={};for(const r of ok)by[r.det.label]=(by[r.det.label]||0)+1;
  $('#bSum').innerHTML=Object.keys(by).length?`<div class="card"><b>Modèles détectés dans le lot</b><div class="scroll"><table class="t" style="margin-top:6px"><thead><tr><th>Modèle</th><th style="text-align:right">Fiches</th></tr></thead><tbody>${Object.entries(by).sort((x,y)=>y[1]-x[1]).map(([k,n])=>`<tr><td>${esc(k)}</td><td style="text-align:right">${n}</td></tr>`).join('')}${rej.length?`<tr><td class="err">Écartées ou en erreur</td><td style="text-align:right">${rej.length}</td></tr>`:''}</tbody></table></div></div>`:'';
  $('#bEnd').innerHTML=`<div class="card"><p><b>${ok.length}</b> fiche(s) enregistrée(s), dont <b>${err}</b> avec erreurs à corriger ; <b>${rej.length}</b> écartée(s). L'export Excel range chaque fiche dans la feuille de son modèle.</p><div class="row"><button class="btn p" id="bX" ${ok.length?'':'disabled'}>Exporter ce lot en Excel (contrôle qualité)</button></div></div>`;
- $('#bX').onclick=async()=>{if(BATCH.some(r=>r.status==='lecture')){toast('Une fiche est encore en cours de lecture : patientez quelques secondes');return}const live=BATCH.filter(r=>r.status==='ok'&&r.rec);const rc=live.map(r=>RECS.find(x=>x.uid===r.rec.uid)).filter(Boolean);const ev=live.map(r=>r.ev&&EVTS.find(x=>x.uid===r.ev.uid)).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}if(await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)){S.lastExport=nowIso();await saveSettings();exportNag()}}}
-async function uncommit(row){if(row.ev){for(const ph of row.ev.photos||[])await del('photos',ph);await del('events',row.ev.uid);EVTS=EVTS.filter(e=>e.uid!==row.ev.uid)}
+ $('#bX').onclick=async()=>{if(BATCH.some(r=>r.status==='lecture')){toast('Une fiche est encore en cours de lecture : patientez quelques secondes');return}const live=BATCH.filter(r=>r.status==='ok'&&r.rec);const rc=[...new Set(live.map(r=>r.rec.uid))].map(u=>RECS.find(x=>x.uid===u)).filter(Boolean);const ev=[...new Set(live.flatMap(r=>[...(r.evs||[]),r.ev]).filter(Boolean).map(e=>e.uid))].map(u=>EVTS.find(x=>x.uid===u)).filter(Boolean);if(!rc.length){toast('Aucune fiche enregistrée');return}if(await exportExcel(rc,ev,'label',`lot_scans_${today()}.xlsx`)){S.lastExport=nowIso();await saveSettings();exportNag()}}}
+async function uncommit(row){for(const ev of (row.evs||(row.ev?[row.ev]:[]))){for(const ph of ev.photos||[])await del('photos',ph);await del('events',ev.uid);EVTS=EVTS.filter(e=>e.uid!==ev.uid)}
+ if(row.rec&&row.own===false){row.rec=null;row.ev=null;row.evs=[];row.iss=[];return}
  if(row.rec){for(const ph of row.rec.photos||[])await del('photos',ph);await del('records',row.rec.uid);RECS=RECS.filter(r=>r.uid!==row.rec.uid)}row.rec=null;row.ev=null;row.iss=[]}
 async function commitScan(row,t){const R=row.R,blob=row.blob,ou=row.ou,dt=row.dt;row.det=t;
 const p=PROG[t.pid];const st=t.sid?p.s.find(s=>s.id===t.sid):null;
-    let ex;try{ex=await extractSmart(R,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])])}catch(e){console.warn(e);ex=extract(R.lines,[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])])}R.prep=null;
-    const attrs={},values={},ocrVals={},aQc=[],eQc=[];for(const s of ex){if(!s.val&&!s.issues.length)continue;const isA=!!ATT[s.f.id]&&p.a.some(a=>a[0]===s.f.id);if(s.val){(isA?attrs:values)[s.f.id]=s.val;ocrVals[s.f.id]=s.val}(isA?aQc:eQc).push(...s.issues)}
+    const flds=t.paper?t.fields:[...p.a.map(x=>ATT[x[0]]),...(st?st.d.map(d=>DE[d[0]]):[])];
+    let ex=null;if(t.paper){try{ex=await extractPaperGeo(R,t)}catch(e){console.warn(e);ex=null}}
+    if(!ex){try{ex=await extractSmart(R,flds)}catch(e){console.warn(e);ex=extract(R.lines,flds)}}R.prep=null;
+    /* chaque valeur va à l'attribut du dossier ou à l'étape DHIS2 de son champ (une fiche papier peut couvrir deux étapes) */
+    const stOf=id=>(p.s.find(s=>s.d.some(d=>d[0]===id))||{}).id;
+    const attrs={},vals={},ocrVals={},aQc=[],eQc={};for(const s of ex){if(!s.val&&!s.issues.length)continue;const isA=!!ATT[s.f.id]&&p.a.some(a=>a[0]===s.f.id);const sid=isA?null:(stOf(s.f.id)||t.sid);
+     if(s.val){if(isA)attrs[s.f.id]=s.val;else(vals[sid]=vals[sid]||{})[s.f.id]=s.val;ocrVals[s.f.id]=s.val}if(isA)aQc.push(...s.issues);else(eQc[sid]=eQc[sid]||[]).push(...s.issues)}
     const phId=uid();await put('photos',phId,{id:phId,blob,text:R.text,conf:R.conf,tpl:t.label,at:nowIso(),learn:learnPack(ex)});const now=nowIso();
-    const rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,single:!!p.ev,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
-    rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);row.rec=rec;
-    if(st){const ev={uid:uid(),tei:rec.uid,program:p.id,stage:st.id,createdAt:now,updatedAt:now,agent:S.agent,ou,date:dt,values,photos:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>values[k])),ocrQc:eQc};ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev);EVTS.push(ev);row.ev=ev}
-row.iss=[...rec.qc,...(row.ev?.qc||[])];row.status='ok'}
+    /* page suivante d'une fiche papier de plusieurs pages : rattachée au dossier ouvert par la page précédente du même lot */
+    let host=null;if(t.paper&&t.paper.page>1){const i=BATCH.indexOf(row);for(let k=i-1;k>=0;k--){const o=BATCH[k];if(o.status!=='ok'||!o.det)continue;if(o.det.paper&&o.det.paper.form===t.paper.form&&o.det.pid===t.pid&&o.det.paper.page<t.paper.page&&o.rec)host=o;break}}
+    let rec;row.evs=[];
+    if(host){rec=RECS.find(r=>r.uid===host.rec.uid)||host.rec;for(const [k,v] of Object.entries(attrs))if(!rec.attrs[k]){rec.attrs[k]=v;rec.ocrVals=rec.ocrVals||{};rec.ocrVals[k]=v}rec.ocrQc=[...(rec.ocrQc||[]),...aQc];rec.photos=[...(rec.photos||[]),phId];rec.updatedAt=now;rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);row.own=false;row.host=host.name}
+    else{rec={uid:uid(),enrollment:uid(),program:p.id,createdAt:now,updatedAt:now,agent:S.agent,parent:'',linkId:'',ou,enrolledAt:dt,attrs,single:!!p.ev,photos:st?[]:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>attrs[k])),ocrQc:aQc};
+     rec.qc=qcRun('tei',rec);await put('records',rec.uid,rec);RECS.push(rec);row.own=true}
+    row.rec=rec;
+    const sids=[...new Set([...(st?[st.id]:[]),...Object.keys(vals)])];row.ev=null;
+    for(const sid of sids){const v=vals[sid]||{};let ev=EVTS.find(e=>e.tei===rec.uid&&e.stage===sid&&e.src==='scan');
+     if(ev&&host){for(const [k,x] of Object.entries(v))if(!ev.values[k]){ev.values[k]=x;ev.ocrVals=ev.ocrVals||{};ev.ocrVals[k]=x}ev.ocrQc=[...(ev.ocrQc||[]),...(eQc[sid]||[])];ev.photos=[...(ev.photos||[]),phId];ev.updatedAt=now;ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev)}
+     else{ev={uid:uid(),tei:rec.uid,program:p.id,stage:sid,createdAt:now,updatedAt:now,agent:S.agent,ou,date:dt,values:v,photos:[phId],review:true,src:'scan',ocrVals:Object.fromEntries(Object.entries(ocrVals).filter(([k])=>v[k])),ocrQc:eQc[sid]||[]};ev.qc=qcRun('evt',ev,rec);await put('events',ev.uid,ev);EVTS.push(ev);row.evs.push(ev)}
+     if(sid===t.sid||!row.ev)row.ev=ev}
+row.iss=[...rec.qc,...[...new Set([row.ev,...row.evs].filter(Boolean))].flatMap(e=>e.qc||[])];row.status='ok'}
 function drawBatch(){const l=$('#bL');if(!l)return;l.innerHTML=BATCH.map((r,i)=>{const lv=r.status==='ok'?qcLevel(r.iss):'';
- const info=r.status==='ok'?`<b class="tplname">${esc(r.det.label)}</b> · concordance ${Math.round(r.det.score*100)} % · lecture ${r.conf} %${r.alts&&r.alts.length>1&&r.alts[1].pid!==r.det.pid?` <span class="wrn">(autre modèle possible : ${esc(r.alts[1].label)})</span>`:''}`
+ const info=r.status==='ok'?`<b class="tplname">${esc(r.det.label)}</b>${r.host?` · <span class="small">rattachée au dossier de « ${esc(r.host)} »</span>`:''} · concordance ${Math.round(r.det.score*100)} % · lecture ${r.conf} %${r.alts&&r.alts.length>1&&r.alts[1].pid!==r.det.pid?` <span class="wrn">(autre modèle possible : ${esc(r.alts[1].label)})</span>`:''}`
   :r.status==='rejet'?`<span class="err">Écartée : ${esc(r.why)}</span>`:r.status==='erreur'?`<span class="err">Erreur : ${esc(r.why)}</span>`:'lecture en cours…';
  return `<div class="it" style="cursor:default;align-items:flex-start;flex-wrap:wrap">${r.url?`<img src="${r.url}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none">`:''}<span style="flex:1 1 220px"><b>${esc(r.name)}</b><br><span class="m">${info}</span>
  ${r.status==='ok'&&r.iss.length?`<details><summary class="small">${r.iss.length} anomalie(s)</summary><ul class="small" style="margin:4px 0;padding-left:18px">${r.iss.map(q=>`<li class="${q.lvl==='err'?'err':'wrn'}" style="margin:0">${esc(qcText(q))}</li>`).join('')}</ul></details>`:''}</span>
@@ -1747,7 +1966,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v13';
+const APP_V='tracker-offline-v14';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}
