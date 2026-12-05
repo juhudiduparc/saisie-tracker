@@ -56,3 +56,42 @@ Sur le lot neuf : dates, âges, effectifs et températures de 80 à 100 % ; case
 - Réentraîner le lecteur de chiffres avec des chiffres découpés sur de vraies fiches de la ZS (quelques centaines suffisent).
 - Lecteur de mots manuscrits complet hors ligne (type TrOCR, 60 à 150 Mo à télécharger une fois) : meilleur sur les noms, mais lourd et lent sur les téléphones d'entrée de gamme.
 - Lecture en ligne par un service spécialisé (Google Cloud Vision, Azure) quand le réseau est disponible : très bonne sur l'écriture liée, mais les données des patients sortiraient de l'appareil ; à décider avec la DPS.
+
+## Étalonnage sur les vraies fiches de la ZS Watsa (version 12, décembre 2026)
+
+Données : 10 PDF scannés avec AnyScanner (373 pages) : 18 pages de fiches de listage des contacts (245 contacts) et 344 fiches de suivi individuel COUSP (aire de santé Doko, 20 novembre au 4 décembre 2026). Les images restent hors du dépôt : elles contiennent des noms de contacts.
+
+Méthode :
+- pages remises à l'endroit et redressées ; zones manuscrites repérées à partir des étiquettes imprimées (Équipe, Quartier/Village, Numéro de téléphone, Nom de l'agent, Aire de santé, Date de dernier contact) ;
+- tableaux de listage transcrits à la main (noms, prénoms, âges, lieux) ; 224 zones des fiches de suivi transcrites à la main, dont 50 d’un dossier entier (suivi d’un cas au jour 8) mis de côté pour l'évaluation : ses agents et ses écritures n'ont jamais servi à l'entraînement ;
+- chaque texte transcrit est aligné sur l'image (alignement forcé) pour obtenir des caractères réels découpés exactement comme sur le téléphone : 1 776 caractères de zones transcrites et 1 912 de « DOKO ».
+
+Constats :
+- **le découpage en caractères était le premier point faible**, avant le réseau. Sur l'écriture réelle au stylo, les traits sont interrompus et les capitales sont plus larges que hautes : un D était coupé en deux, un O en deux morceaux. Seuls 9 % des « DOKO » étaient découpés en 4 lettres ; 48 % après réglage ;
+- l'encre bleue pâle devenait presque blanche une fois convertie en gris, et les pointillés sous l'écriture n'étaient pas effacés ;
+- le « 1 » à long drapeau (forme ʌ), courant à Watsa, est lu comme un 7 ou un 0. Les mois « 11 » deviennent souvent « 10 ».
+
+Changements (version 12) :
+- gris renforcé pour l'encre bleue ; pointillés pâles effacés (le texte et l'écriture, plus épais, sont épargnés) ;
+- découpage : binarisation locale plus sensible, traits recousus, débris écartés, blocs coupés seulement au-delà de deux hauteurs de lettre ;
+- réseau de caractères réentraîné avec les caractères réels (MNIST et polices conservés pour ne rien perdre ailleurs) ;
+- **dates lues sous contrainte de format** : chaque date plausible (90 jours avant aujourd'hui à 3 jours après, écrite 5/12/2026, 05/12/26…) est alignée sur l'écriture et la meilleure est proposée ;
+- **numéros et noms déjà connus** : l'écriture est alignée sur chaque numéro de téléphone déjà enregistré et sur chaque nom ou lieu du lexique. La proposition n'est faite que si elle se détache nettement ; sinon l'application s'abstient ;
+- lexique public des lieux de la ZS Watsa (`lib/lexique-watsa.json`) : Kokolo, Kokiza, Mission, Kisanga, Agbarabhu, Karagba, Chauffeur, Nganzi, etc. Aucun nom de personne n'est publié.
+
+Résultats sur le dossier mis de côté (lecture faite par l'application, dans le navigateur) :
+
+| Champ | Avant (v11) | Après (v12) |
+|---|---|---|
+| Caractères justes, lecture libre d'un champ | 8 % | 57 % |
+| Dates (jour et mois justes) | presque aucune | 14 sur 22 |
+| Numéros de téléphone déjà enregistrés une fois | 0 sur 13 | 12 sur 13, aucun faux |
+| Lieux (quartier/village) | non mesuré | 7 sur 13 reconnus, aucune fausse proposition |
+| Caractères isolés bien découpés : chiffres / lettres | 50 % / 32 % | 66 % / 40 % |
+
+Ce que cela veut dire sur le terrain :
+- la lecture libre d'un champ manuscrit reste insuffisante : un champ entier n'est presque jamais juste sans aide. **La vérification par l'agent reste obligatoire** ;
+- le gain réel vient des contraintes : format des dates, numéros déjà vus, noms et lieux déjà saisis. L'application devient utile dès que l'historique se remplit, d'où l'intérêt d'importer les listes de villages et de contacts et de partager l'apprentissage entre agents ;
+- les lettres manuscrites restent la principale faiblesse. Plus de fiches réelles transcrites (quelques milliers de mots) ou un lecteur de mots manuscrits complet seraient nécessaires pour aller plus loin.
+
+Scripts (sans données) : `tools/ocr/fiches_reelles/`.

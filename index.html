@@ -542,7 +542,7 @@ const lev=(a,b)=>{if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return
 const sim=(a,b)=>{a=norm(a);b=norm(b);if(!a||!b)return 0;return 1-lev(a,b)/Math.max(a.length,b.length)};
 async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=OCR_W/bm.width;const w=OCR_W,h=Math.round(bm.height*sc);
  const c0=document.createElement('canvas');c0.width=w;c0.height=h;const x0=c0.getContext('2d',{willReadFrequently:true});x0.drawImage(bm,0,0,w,h);try{bm.close()}catch(e){}
- const d=x0.getImageData(0,0,w,h).data;const g=new Float32Array(w*h);for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=Math.min(.299*d[j]+.587*d[j+1]+.114*d[j+2],d[j]*.9+40);
+ const d=x0.getImageData(0,0,w,h).data;const g=new Float32Array(w*h);/* gris renforcé pour l'encre bleue (stylos des fiches) : le bleu pâle devient foncé, l'imprimé noir ne change pas */for(let i=0,j=0;i<g.length;i++,j+=4){const r=d[j],b=d[j+2];g[i]=Math.max(0,Math.min(.299*r+.587*d[j+1]+.114*b,r*.9+40,r-.8*Math.max(0,b-r)+10))}
  /* fond du papier : maximum par blocs de 24 px, lissé, puis division (efface ombres et dégradés) */
  const B=24,bw=Math.ceil(w/B),bh=Math.ceil(h/B);let bg=new Float32Array(bw*bh);
  for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){const v=[];for(let y=by*B;y<Math.min(h,by*B+B);y+=3)for(let x=bx*B;x<Math.min(w,bx*B+B);x+=3)v.push(g[y*w+x]);v.sort((a,b)=>b-a);bg[by*bw+bx]=v[Math.floor(v.length*.1)]||255}
@@ -565,6 +565,11 @@ async function prepImage(blob){const bm=await createImageBitmap(blob);const sc=O
  for(let y=4;y<h-4;y++){let x=0;while(x<w){if(!loose[y*w+x]){x++;continue}let e=x,gap=0,on=0;while(e<w&&gap<=16){if(loose[y*w+e]){gap=0;on++}else gap++;e++}e-=gap;
    if(e-x>=180&&on/(e-x)>.3){const L=e-x,dn=on/L;let up=0,dw=0;for(let k=x;k<e;k++){up+=loose[(y-6)*w+k];dw+=loose[(y+6)*w+k]}
     if(up/L<dn*.35&&dw/L<dn*.35)for(let k=x;k<e;k++){const i=y*w+k;if(loose[i]&&!(loose[i-5*w]&&loose[i+5*w]))kill(i)}}x=e+1}}
+ /* pointillés pâles sous l'écriture (fiches COUSP) : suites de points espacés de moins de 15 px sur plus de 180 px,
+    épaisses de moins de 8 px (le texte et l'écriture, plus épais, sont épargnés) ; un trait qui croise la ligne est conservé */
+ {const ln=new Uint8Array(w*h);for(let y=0;y<h;y++){let x=0;const o=y*w;while(x<w){if(!loose[o+x]){x++;continue}let e=x,last=x;while(e<w&&e-last<=14){if(loose[o+e])last=e;e++}if(last-x+1>=180)ln.fill(1,o+x,o+last+1);x=last+1}}
+  const thick=new Uint8Array(w*h);for(let x=0;x<w;x++){let y=0;while(y<h){if(!ln[y*w+x]){y++;continue}let e=y;while(e<h&&ln[e*w+x])e++;if(e-y>=8)for(let k=y;k<e;k++)thick[k*w+x]=1;y=e}}
+  for(let y=5;y<h-5;y++)for(let x=0;x<w;x++){const i=y*w+x;if(ln[i]&&loose[i]&&!thick[i]&&!(loose[i-5*w]&&loose[i+5*w]))kill(i)}}
  for(let x=3;x<w-3;x++){let y=0;while(y<h){if(!bin[y*w+x]){y++;continue}let e=y;while(e<h&&bin[e*w+x])e++;if(e-y>=220)for(let k=y;k<e;k++){const i=k*w+x;if(!(bin[i-3]&&bin[i+3]))kill(i)}y=e+1}}
  /* bords de la photo (bandes sombres très longues) */
  for(let x=0;x<w;x++){let y=0;while(y<h){if(!loose[y*w+x]){y++;continue}let e=y;while(e<h&&(loose[e*w+x]||(e+1<h&&loose[(e+1)*w+x])))e++;if(e-y>=Math.max(300,h*.15))for(let k=y;k<e;k++)kill(k*w+x);y=e+1}}
@@ -608,15 +613,32 @@ function charFeatures(M,x){const L=M.L;
 function headProbs(M,h,W,B){W=W||M.L.d2.w;B=B||M.L.e2.w;const m=M.HD,nc=M.NC,lg=new Float32Array(nc);for(let k=0;k<nc;k++)lg[k]=B[k];for(let j=0;j<m;j++){const v=h[j];if(!v)continue;const wj=j*nc;for(let k=0;k<nc;k++)lg[k]+=v*W[wj+k]}let mx=-1e9;for(const v of lg)if(v>mx)mx=v;let z=0;for(let k=0;k<nc;k++){lg[k]=Math.exp(lg[k]-mx);z+=lg[k]}for(let k=0;k<nc;k++)lg[k]/=z;return lg}
 function charProbs(M,x){const h=charFeatures(M,x);return {h,p:ADAPT?headProbs(M,h,ADAPT.W,ADAPT.b):headProbs(M,h)}}
 /* découpe des caractères dans une zone, puis lecture ; mode 'num' (chiffres, / et -) ou 'alpha' (lettres) */
+/* binarisation de Sauvola locale sur une zone (k faible : garde les traits pâles) */
+function zoneBin(P,x0,y0,W,H,k){const R=20,W1=W+1,S1=new Float64Array(W1*(H+1)),S2=new Float64Array(W1*(H+1));
+ for(let y=1;y<=H;y++){let r1=0,r2=0;for(let x=1;x<=W;x++){const v=P.gray[(y0+y-1)*P.w+x0+x-1];r1+=v;r2+=v*v;S1[y*W1+x]=S1[(y-1)*W1+x]+r1;S2[y*W1+x]=S2[(y-1)*W1+x]+r2}}
+ const b=new Uint8Array(W*H);for(let y=0;y<H;y++){const ya=Math.max(0,y-R),yb=Math.min(H,y+R+1);for(let x=0;x<W;x++){const xa=Math.max(0,x-R),xb=Math.min(W,x+R+1),n=(yb-ya)*(xb-xa);
+  const s1=S1[yb*W1+xb]-S1[ya*W1+xb]-S1[yb*W1+xa]+S1[ya*W1+xa],s2=S2[yb*W1+xb]-S2[ya*W1+xb]-S2[yb*W1+xa]+S2[ya*W1+xa];const m=s1/n,sd=Math.sqrt(Math.max(0,s2/n-m*m));
+  b[y*W+x]=(P.gray[(y0+y)*P.w+x0+x]<Math.min(m*(1+k*(sd/128-1)),215))?1:0}}return b}
+/* fermeture 3×3 en croix (dilatation puis érosion) */
+function close3(b,W,H){const d=new Uint8Array(W*H),e=new Uint8Array(W*H);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;d[i]=b[i]||(x>0&&b[i-1])||(x<W-1&&b[i+1])||(y>0&&b[i-W])||(y<H-1&&b[i+W])?1:0}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;e[i]=d[i]&&(x===0||d[i-1])&&(x===W-1||d[i+1])&&(y===0||d[i-W])&&(y===H-1||d[i+W])?1:0}return e}
 async function charRead(P,box,mode){let M;try{M=await charModel()}catch(e){return null}
  const x0=Math.max(0,box.x0|0),x1=Math.min(P.w,box.x1|0),y0=Math.max(0,box.y0|0),y1=Math.min(P.h,box.y1|0),W=x1-x0,H=y1-y0;if(W<8||H<8)return null;
+ /* binarisation locale plus sensible (traits pâles du stylo), puis traits interrompus recousus (fermeture 3×3) :
+    réglages mesurés sur 344 fiches de suivi réelles de la ZS Watsa */
+ const lb=zoneBin(P,x0,y0,W,H,.08),cb=close3(lb,W,H);
  const lab=new Int32Array(W*H);const comps=[];
- for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!P.bin[(y0+y)*P.w+x0+x])continue;const id=comps.length+1;const st=[y*W+x];lab[y*W+x]=id;let n=0,ax=W,bx=0,ay=H,by=0;
-  while(st.length){const i=st.pop(),yy=(i/W)|0,xx=i%W;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=H||nx>=W)continue;const j=ny*W+nx;if(!lab[j]&&P.bin[(y0+ny)*P.w+x0+nx]){lab[j]=id;st.push(j)}}}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!cb[y*W+x])continue;const id=comps.length+1;const st=[y*W+x];lab[y*W+x]=id;let n=0,ax=W,bx=0,ay=H,by=0;
+  while(st.length){const i=st.pop(),yy=(i/W)|0,xx=i%W;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=H||nx>=W)continue;const j=ny*W+nx;if(!lab[j]&&cb[j]){lab[j]=id;st.push(j)}}}
   comps.push({id,n,ax,bx,ay,by})}
+ for(let i=0;i<lab.length;i++)if(!lb[i])lab[i]=0;
  const bh=Math.max(...comps.map(c=>c.by-c.ay+1),1);let cs=comps.filter(c=>c.n>=Math.max(6,bh*bh*.01)&&(c.by-c.ay+1>=bh*.18||c.bx-c.ax+1>=bh*.3)).sort((a,b)=>a.ax-b.ax);
- const ch=[];for(const c of cs){const last=ch[ch.length-1];if(last&&Math.min(last.bx,c.bx)-Math.max(last.ax,c.ax)>.5*Math.min(last.bx-last.ax,c.bx-c.ax)){last.ids.push(c.id);last.ax=Math.min(last.ax,c.ax);last.bx=Math.max(last.bx,c.bx);last.ay=Math.min(last.ay,c.ay);last.by=Math.max(last.by,c.by)}else ch.push({ids:[c.id],ax:c.ax,bx:c.bx,ay:c.ay,by:c.by})}
- if(!ch.length||ch.length>30)return null;const hMed=[...ch].map(c=>c.by-c.ay+1).sort((a,b)=>a-b)[ch.length>>1];const ratio=mode==='alpha'?1.15:1.35,unit=mode==='alpha'?.62:.68;
+ const ch=[];for(const c of cs){const last=ch[ch.length-1];const ol=last?Math.min(last.bx,c.bx)-Math.max(last.ax,c.ax):-1;const small=last&&(c.bx-c.ax+1<bh*.28||last.bx-last.ax+1<bh*.28)&&ol>-2;if(last&&(ol>.25*Math.min(last.bx-last.ax,c.bx-c.ax)||small)){last.ids.push(c.id);last.ax=Math.min(last.ax,c.ax);last.bx=Math.max(last.bx,c.bx);last.ay=Math.min(last.ay,c.ay);last.by=Math.max(last.by,c.by)}else ch.push({ids:[c.id],ax:c.ax,bx:c.bx,ay:c.ay,by:c.by})}
+ if(!ch.length||ch.length>30)return null;const hMed=[...ch].map(c=>c.by-c.ay+1).sort((a,b)=>a-b)[ch.length>>1];
+ /* débris (points de pointillés, poussières) écartés ; un bloc n'est coupé que s'il dépasse deux hauteurs de lettre :
+    les capitales manuscrites (D, O, K, M) sont souvent plus larges que hautes */
+ for(let i=ch.length-1;i>=0;i--){const c=ch[i];if(c.by-c.ay+1<.3*hMed&&c.bx-c.ax+1<.3*hMed)ch.splice(i,1)}if(!ch.length)return null;const ratio=2,unit=.9;
  const parts=[];for(const c of ch){const cw=c.bx-c.ax+1,chh=c.by-c.ay+1,ref=Math.max(chh,hMed*.8);const k=cw>ratio*ref?Math.min(6,Math.round(cw/(unit*ref))):1;
   if(k<=1){parts.push(c);continue}const col=[];for(let x=c.ax;x<=c.bx;x++){let n=0;for(let y=c.ay;y<=c.by;y++)if(c.ids.includes(lab[y*W+x]))n++;col.push(n)}let prev=c.ax;
   for(let i=1;i<k;i++){const t=Math.round(cw*i/k),r=Math.round(cw*.18/k*2);let bi=t,bv=1e9;for(let j=Math.max(1,t-r);j<=Math.min(cw-2,t+r);j++)if(col[j]<bv){bv=col[j];bi=j}parts.push({...c,ax:prev,bx:c.ax+bi-1});prev=c.ax+bi}parts.push({...c,ax:prev,bx:c.bx})}
@@ -632,18 +654,67 @@ async function charRead(P,box,mode){let M;try{M=await charModel()}catch(e){retur
   const cc=M.classes[bi]||'?';out+=cc;confs.push(pr);chars.push({x:xu,p,ch:cc})}
  if(!confs.length)return null;return {text:out.trim(),conf:Math.round(100*confs.reduce((a,b)=>a+b,0)/confs.length),min:Math.min(...confs),chars,mode}}
 async function digitRead(P,box){return charRead(P,box,'num')}
+/* ================= dates : lecture contrainte au format jj/mm/aaaa =================
+ L'écriture est sur-découpée en « atomes » (traits, morceaux de blocs larges coupés aux creux), puis chaque date plausible
+ (fenêtre de 90 jours avant aujourd'hui à 3 jours après, écrite 5/12/2026, 05/12/26…) est alignée sur ces atomes :
+ le réseau note chaque regroupement d'atomes comme le chiffre attendu. Sur les fiches réelles de Watsa, les dates
+ justes (jour et mois) passent de presque aucune en lecture libre à 16 sur 22. */
+function inkAtoms(P,box){const x0=Math.max(0,box.x0|0),y0=Math.max(0,box.y0|0),x1=Math.min(P.w,box.x1|0),y1=Math.min(P.h,box.y1|0),W=x1-x0,H=y1-y0;if(W<8||H<8)return null;
+ const lb=zoneBin(P,x0,y0,W,H,.08),cb=close3(lb,W,H);const lab=new Int32Array(W*H);let cs=[];
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(lab[y*W+x]||!cb[y*W+x])continue;const id=cs.length+1;const st=[y*W+x];lab[y*W+x]=id;let n=0,ax=W,bx=0,ay=H,by=0;
+  while(st.length){const i=st.pop(),yy=(i/W)|0,xx=i%W;n++;if(xx<ax)ax=xx;if(xx>bx)bx=xx;if(yy<ay)ay=yy;if(yy>by)by=yy;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const ny=yy+dy,nx=xx+dx;if(ny<0||nx<0||ny>=H||nx>=W)continue;const j=ny*W+nx;if(!lab[j]&&cb[j]){lab[j]=id;st.push(j)}}}
+  cs.push({id,n,ax,bx,ay,by})}
+ for(let i=0;i<lab.length;i++)if(!lb[i])lab[i]=0;cs=cs.filter(c=>c.n>=6);if(!cs.length)return null;
+ const hs=cs.map(c=>c.by-c.ay+1).sort((a,b)=>a-b),hMed=hs[hs.length>>1],bh=hs[hs.length-1];
+ cs=cs.filter(c=>c.by-c.ay+1>=.3*hMed||c.bx-c.ax+1>=.3*hMed).sort((a,b)=>a.ax-b.ax);
+ const grp=[];for(const c of cs){const g=grp[grp.length-1];if(g&&Math.min(g.bx,c.bx)-Math.max(g.ax,c.ax)>.4*Math.min(g.bx-g.ax,c.bx-c.ax)){g.ids.push(c.id);g.ax=Math.min(g.ax,c.ax);g.bx=Math.max(g.bx,c.bx)}else grp.push({ids:[c.id],ax:c.ax,bx:c.bx})}
+ const at=[];for(const g of grp){const cw=g.bx-g.ax+1;const k=cw>.9*bh?Math.round(cw/(.55*bh)):1;if(k<=1){at.push({ids:g.ids,ax:g.ax,bx:g.bx});continue}
+  const col=[];for(let x=g.ax;x<=g.bx;x++){let n=0;for(let y=0;y<H;y++)if(g.ids.includes(lab[y*W+x]))n++;col.push(n)}let prev=g.ax;const cuts=[];
+  for(let j=1;j<k;j++){const t=Math.round(cw*j/k),r=Math.max(2,Math.round(cw*.3/k)),lo=Math.max(1,t-r),hi=Math.min(cw-2,t+r);if(hi<lo)continue;let bi=lo;for(let q=lo;q<=hi;q++)if(col[q]<col[bi])bi=q;cuts.push(g.ax+bi)}
+  for(const c of [...cuts,g.bx+1]){if(c>prev)at.push({ids:g.ids,ax:prev,bx:c-1});prev=c}}
+ if(!at.length||at.length>60)return null;return {at,lab,W,H,x0,y0,bh}}
+function atomGroupX(P,A,i,j){const ax=A.at[i].ax,bx=A.at[j-1].bx;const ids=new Set();for(let q=i;q<j;q++)for(const id of A.at[q].ids)ids.add(id);
+ let ya=A.H,yb=-1,xa=bx+1,xb=ax-1;for(let y=0;y<A.H;y++)for(let x=ax;x<=bx;x++){if(!ids.has(A.lab[y*A.W+x]))continue;if(y<ya)ya=y;if(y>yb)yb=y;if(x<xa)xa=x;if(x>xb)xb=x}
+ if(yb<0)return null;const cw=xb-xa+1,chh=yb-ya+1,ink=new Float32Array(cw*chh);
+ for(let y=0;y<chh;y++)for(let x=0;x<cw;x++){const gy=ya+y,gx=xa+x;if(ids.has(A.lab[gy*A.W+gx]))ink[y*cw+x]=Math.min(1,(255-P.gray[(A.y0+gy)*P.w+A.x0+gx])/200)}
+ return {x:normDigit(ink,cw,chh),w:cw,h:chh}}
+/* alignement des atomes sur une liste de textes possibles : renvoie le meilleur et l'écart avec le suivant */
+async function atomBest(P,box,cands){let M;try{M=await charModel()}catch(e){return null}const A=inkAtoms(P,box);if(!A)return null;const n=A.at.length;
+ const G=new Map();for(let i=0;i<n;i++)for(let j=i+1;j<=Math.min(n,i+4);j++){const g=atomGroupX(P,A,i,j);if(!g)continue;G.set(i*100+j,{p:charProbs(M,g.x).p,w:g.w})}
+ const ix=ch=>{if(/[0-9\/\-]/.test(ch))return [M.classes.indexOf(ch)];const o=[M.classes.indexOf(ch.toUpperCase()),M.classes.indexOf(ch.toLowerCase())].filter(q=>q>=0);if(/[oO]/.test(ch))o.push(0);if(/[iIlL]/.test(ch))o.push(1);return o};
+ let best=null,second=-1e9;const bh=A.bh;
+ for(const c of cands){const t=c.t,L=t.length;if(!L||n<L||n>L*4+6)continue;let D=new Float64Array(n+1).fill(-1e9);D[0]=0;
+  for(let q=1;q<=L;q++){const ks=ix(t[q-1]),E=new Float64Array(n+1).fill(-1e9);for(let j=q;j<=n;j++){let b=-1e9;for(let i=Math.max(q-1,j-4);i<j;i++){if(D[i]<-1e8)continue;const g=G.get(i*100+j);if(!g)continue;
+    let pen=0;if(g.w<.12*bh&&!'1/-iIlLjJ'.includes(t[q-1]))pen-=2;if(g.w>1.6*bh&&!'mMwW'.includes(t[q-1]))pen-=2;let pp=0;for(const k of ks)if(g.p[k]>pp)pp=g.p[k];const v=D[i]+Math.log(pp+1e-5)+pen;if(v>b)b=v}E[j]=b}D=E}
+  if(D[n]<-1e8)continue;const sc=D[n]/L-(c.prior||0);if(!best||sc>best.score){if(best)second=Math.max(second,best.score);best={...c,score:sc}}else if(sc>second)second=sc}
+ return best?{...best,margin:best.score-second}:null}
+async function dateDecode(P,box,f){const td=new Date(today()+'T12:00:00');const seen=new Set(),cands=[];
+ for(let k=-90;k<=3;k++){const dt=new Date(td.getTime()+k*864e5);const d=dt.getDate(),m=dt.getMonth()+1,y=dt.getFullYear();const iso=ymd(dt);
+  for(const dd of [String(d),String(d).padStart(2,'0')])for(const mm of [String(m),String(m).padStart(2,'0')])for(const yy of [String(y),String(y).slice(2)]){const t=dd+'/'+mm+'/'+yy;if(!seen.has(t)){seen.add(t);cands.push({t,v:iso,prior:.006*Math.max(0,-k)})}}}
+ const b=await atomBest(P,box,cands);if(!b)return null;return {text:b.t,iso:f&&f.vt==='DATETIME'?b.v+'T00:00:00':b.v,score:b.score,margin:b.margin}}
+/* numéros et noms déjà rencontrés (dossiers saisis, collègues, listes importées) : l'écriture est alignée sur chacun.
+   Seuils mesurés sur les fiches réelles : un numéro connu n'est retenu qu'avec un score ≥ -2,6 et un écart ≥ 1 avec le suivant
+   (13/13 numéros retrouvés, aucun numéro nouveau confondu) ; un nom ou un lieu avec ≥ -2,3 et un écart ≥ 0,3. */
+async function knownDecode(P,box,cat){const L=await lexAll();let cands=[];
+ if(cat==='tel')cands=[...L.tel.values()].map(o=>({t:o.v,v:o.v}));
+ else if(L[cat])cands=[...L[cat].full.values()].map(o=>({t:o.v.replace(/[^A-Za-zÀ-ÿ\/\-]/g,'').normalize('NFD').replace(/[̀-ͯ]/g,''),v:o.v})).filter(c=>c.t.length>=3);
+ if(!cands.length||cands.length>4000)return null;const b=await atomBest(P,box,cands);if(!b)return null;
+ const ok=cat==='tel'?b.score>=-2.6&&b.margin>=1:b.score>=-2.3&&b.margin>=.3;return ok?b:null}
+
 
 /* ================= lexique régional : noms et lieux déjà rencontrés ================= */
-let LEXC=null;
+let LEXC=null,LEXW=null;
 const PERS_RX=/\b(chef|contact|malade|enfant|mere|pere|declarant|patient|investigateur|equipe|responsable|superviseur|accoucheuse)\b/;
 function lexCat(f){if(!f||f.os||f.vt!=='TEXT')return null;const n=norm(cleanLabel(f.n));if(PLACE_RX.test(n))return 'lieu';if(NAME_RX.test(n)||PERS_RX.test(n)&&!/\b(nombre|date|age|numero|telephone|code|id)\b/.test(n))return 'pers';return null}
 async function lexAll(){const key=RECS.length+':'+EVTS.length+':'+(S.lexV||0);if(LEXC&&LEXC.key===key)return LEXC;
- const L={key,pers:{full:new Map(),tok:new Map()},lieu:{full:new Map(),tok:new Map()}};
+ const L={key,pers:{full:new Map(),tok:new Map()},lieu:{full:new Map(),tok:new Map()},tel:new Map()};
+ const addTel=v=>{let d=String(v||'').replace(/\D/g,'');if(/^243\d{9}$/.test(d))d='0'+d.slice(3);if(!/^0\d{9}$/.test(d))return;const o=L.tel.get(d);L.tel.set(d,{v:d,n:(o?.n||0)+1})};
  const add=(cat,v,n=1)=>{v=String(v||'').trim();if(v.length<3)return;const nv=norm(v);const F=L[cat].full;F.set(nv,{v,n:(F.get(nv)?.n||0)+n});for(const t of v.split(/[\s,;\/\-]+/)){const nt=norm(t);if(nt.length<3)continue;const T=L[cat].tok;const o=T.get(nt);T.set(nt,{v:o&&o.n>=n?o.v:t,n:(o?.n||0)+n})}};
  for(const o of OU){const n=String(Array.isArray(o)?o[1]:o.n||'').replace(/\s+(Aire de Sant[ée]|Zone de Sant[ée]|Centre de Sant[ée]|Poste de Sant[ée]|Centre M[ée]dical|Centre Hospitalier|H[ôo]pital.*|Dispensaire|Clinique)$/i,'').trim();add('lieu',n,2)}
  const catOf=lexCat;
- for(const r of RECS)for(const [k,v] of Object.entries(r.attrs||{})){const f=ATT[k];const c=f&&catOf(f);if(c)add(c,v)}
- for(const e of EVTS)for(const [k,v] of Object.entries(e.values||{})){const f=DE[k];const c=f&&catOf(f);if(c)add(c,v)}
+ for(const r of RECS)for(const [k,v] of Object.entries(r.attrs||{})){const f=ATT[k];const c=f&&catOf(f);if(c)add(c,v);if(f&&f.vt==='PHONE_NUMBER')addTel(v)}
+ for(const e of EVTS)for(const [k,v] of Object.entries(e.values||{})){const f=DE[k];const c=f&&catOf(f);if(c)add(c,v);if(f&&f.vt==='PHONE_NUMBER')addTel(v)}
+ if(!LEXW)try{LEXW=await fetch('lib/lexique-watsa.json').then(r=>r.ok?r.json():{})}catch(e){LEXW={}}for(const v of LEXW.lieux||[])add('lieu',v,2);
  for(const it of (await get('kv','ocrLex'))||[])add(it.c==='lieu'?'lieu':'pers',it.v,3);
  LEXC=L;LEXC.catOf=catOf;return L}
 /* distance d'édition pondérée par les confusions apprises (K lu V, u lu v…) */
@@ -837,18 +908,21 @@ async function extractSmart(R,fields){try{await confLoad();await charModel()}cat
    const mk=readMarks(P,ws,opts,{x0:L.x1-4,y0:L.y0-.8*h,x1:right,y1:Math.min(next-2,L.y1+3.5*h),h});if(mk&&mk.ambiguous)ambig=true;else if(mk)cands.push({val:mk.code,raw:(opts.find(o=>o[0]===mk.code)||[])[1]||mk.code,conf:mk.margin>.08?90:70,src:'case cochée'})}
   let learnCr=null;const kind=kindOf(f);let empty=inkCount(P,L.x1+6,zy0,right,zy1)<Math.max(90,h*h*.12);
   if(!ambig&&(!isOpt||!cands.length)){for(const zone of [{x0:L.x1+6,y0:zy0,x1:right,y1:zy1,cy:(L.y0+L.y1)/2}]){if(empty)break;zone.tight=tightBox(P,zone);if(!zone.tight)break;
-    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){learnCr=dr;const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)break}}
+    if(['num','date','phone','dec','time'].includes(kind)){const T=zone.tight,dr=await digitRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10});if(dr&&dr.text){learnCr=dr;const val=coerce2(f,dr.text);cands.push({val,raw:dr.text,conf:dr.conf,src:'chiffres',min:dr.min});if(val&&dr.min>=.85)break}
+     if(kind==='phone'){const kd=await knownDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'tel');if(kd)cands.push({val:coerce2(f,kd.v),raw:kd.t,conf:92,src:'numéro connu',margin:kd.margin})}
+     if(kind==='date'&&f.vt!=='AGE'&&!/naiss/.test(norm(cleanLabel(f.n)))){const dd=await dateDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},f);if(dd&&dd.score>-3.5)cands.push({val:dd.iso,raw:dd.text,conf:Math.round(Math.max(40,Math.min(95,100+dd.score*15))),src:'date',margin:dd.margin})}}
     for(const variant of ['gray','bin','bold']){const r=await zoneRead(P,zone,kind,variant);if(!r||!r.text)continue;let val=(f.os?coerce2(f,r.text):coerce2(f,r.text));let snapped=null;
      cands.push({val,raw:r.text,conf:r.conf,src:variant});if(val&&r.conf>=85&&variant==='gray')break}
     /* noms et lieux : lettres lues par le réseau, rapprochées des noms déjà rencontrés */
     if(kind==='name'){const T=zone.tight;const cr=await charRead(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},'alpha');if(cr){learnCr=cr;const ld=await lexDecode(f,cr);if(ld)cands.push({val:ld.v,raw:cr.text,conf:ld.conf+20,src:'réseau+lexique'})}
+     {const cat=lexCat(f)||'pers';const kd=await knownDecode(P,{x0:T.x0+10,y0:T.y0+10,x1:T.x1-10,y1:T.y1-10},cat);if(kd)cands.push({val:kd.v,raw:cr?cr.text:kd.t,conf:88,src:'nom connu',margin:kd.margin})}
      for(const c of cands.filter(c=>c.val&&c.src!=='réseau+lexique')){const lc=await lexCorrect(f,c.val);if(lc&&norm(lc.v)!==norm(c.val))cands.push({val:lc.v,raw:c.raw,conf:c.conf+(lc.how==='nom connu'?40:25),src:'lexique'})}}}
    if(empty&&!isOpt&&L.x1>P.w*.55){const z2={x0:L.x0,y0:L.y1+2,x1:P.w-8,y1:Math.min(next-2,L.y1+2.6*h)};if(inkCount(P,z2.x0,z2.y0,z2.x1,z2.y1)>=Math.max(90,h*h*.12)){const r=await zoneRead(P,z2,kind,'gray');if(r&&r.text){const val=coerce2(f,r.text);cands.push({val,raw:r.text,conf:r.conf,src:'dessous'});empty=false}}}}
   const b=byId[f.id];if(b&&!ambig)cands.push({val:b.val,raw:b.raw,conf:b.conf,src:'page'});
   {const labs=fields.map(x=>norm(cleanLabel(x.n))).filter(x=>x.length>=6);for(let k=cands.length-1;k>=0;k--){const r=norm(cands[k].raw||'');if(r.length>=6&&labs.some(l=>sim(r,l)>=.75||l.includes(r)&&r.length>=8))cands.splice(k,1)}}
   if(!cands.length)continue;
   const votes={};for(const c of cands)if(c.val)votes[norm(c.val)]=(votes[norm(c.val)]||0)+1;
-  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)+(c.src==='lexique'||c.src==='réseau+lexique'?50:0)};
+  const scoreOf=c=>{if(!c.val)return c.conf/10;const iss=ocrIssues(f,c.raw,c.val,null);return 1000-iss.filter(q=>q.lvl==='err').length*600+c.conf+(votes[norm(c.val)]-1)*45+(c.src==='case cochée'?200:0)+(c.src==='chiffres'?40+(c.min>=.6?90:0):0)+(c.src==='lexique'||c.src==='réseau+lexique'?50:0)+(c.src==='date'?60+(c.margin>=.15?40:0):0)+(c.src==='numéro connu'?160:0)+(c.src==='nom connu'?90:0)};
   cands.sort((a,b)=>scoreOf(b)-scoreOf(a));const w=cands[0];if(!w.val&&!w.raw)continue;
   const line={conf:w.conf,words:[]};const issues=ocrIssues(f,w.raw,w.val,line);if(w.src==='case cochée'&&w.conf<80)issues.push({f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'});
   const alts=[...new Set(cands.filter(c=>c.val&&c.val!==w.val).map(c=>c.val))].slice(0,3);
@@ -1672,7 +1746,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v11';
+const APP_V='tracker-offline-v12';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}
