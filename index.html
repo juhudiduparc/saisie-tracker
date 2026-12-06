@@ -133,10 +133,11 @@ th .ib{border-color:currentColor;color:inherit}
 #lock{position:fixed;inset:0;z-index:200;background:var(--bg);display:grid;place-items:center;padding:20px}
 #lock[hidden]{display:none}
 #lock form{width:min(340px,100%);display:grid;gap:12px;text-align:center}
+#lock form[hidden]{display:none}
 </style>
 <div class="banner warn" id="nag" hidden></div>
 <button class="btn p" id="upd" hidden>Nouvelle version disponible : recharger</button>
-<div id="lock" hidden><form id="pinF"><h2>Application verrouillée</h2><p class="mut small">Saisissez votre code PIN.</p><input class="i" id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Code PIN"><button class="btn p">Déverrouiller</button><p class="err" id="pinE"></p></form></div>
+<div id="lock" hidden><form id="pinF"><h2>Application verrouillée</h2><p class="mut small">Saisissez votre code PIN.</p><input class="i" id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Code PIN"><button class="btn p">Déverrouiller</button><p class="err" id="pinE"></p></form><form id="pinN" hidden><h2>Changez le code PIN</h2><p class="mut small">Le code par défaut 0000 doit être remplacé avant d’utiliser l’application. Choisissez 4 à 8 chiffres et retenez-les : aucun code ne peut être récupéré.</p><input class="i" id="pin1" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Nouveau code" aria-label="Nouveau code PIN"><input class="i" id="pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Confirmez le code" aria-label="Confirmation du code PIN"><button class="btn p">Enregistrer le code</button><p class="err" id="pinNE"></p></form></div>
 <main id="app"><div class="card">Chargement de la configuration…</div></main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <dialog id="dlg"><div id="dlgB"></div><div class="row" style="margin-top:14px;justify-content:flex-end" id="dlgA"></div></dialog>
@@ -171,7 +172,7 @@ const all=st=>idb?tx(st,'readonly',s=>s.getAll()):Promise.resolve([...mem[st].va
 
 /* ================= état et configuration ================= */
 let CFG,OU=[],PROG={},DE={},ATT={},OS={},RECS=[],EVTS=[],LOGIC=null;
-let S={agent:'',ou:'',links:null,bigOs:{},fixRules:true,pinHash:'',lastExport:''};
+let S={agent:'',ou:'',links:null,bigOs:{},fixRules:true,pinHash:'',pinMust:false,lastExport:''};
 const SHORT={u5sPMHtWkoe:'Accident de travail',SSLpOM0r1U7:'Naissance-Vaccination',wyLS271t8Id:'Contacts MVE',bPjiA2vJKeW:'Visite domicile',wDFB7FFlYQM:'Alerte-Cas MVE'};
 const TET={SSLpOM0r1U7:'EXj3wXNePXh',wyLS271t8Id:'OKol89SAEXa',bPjiA2vJKeW:'SdnMTMyzTLs',wDFB7FFlYQM:'OKol89SAEXa'};
 const DEFAULT_LINKS=[
@@ -1639,10 +1640,25 @@ async function saveFile(name,blob){if(DL){try{await DL.save({filename:name,data:
  const u=URL.createObjectURL(blob);const l=document.createElement('a');l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast('Téléchargé : '+name);return true}
 
 /* ================= code PIN ================= */
-const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tracker:'+s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+/* SHA-256 en JavaScript pur : crypto.subtle n'existe que sur https ou localhost (absent si l'application est ouverte en http sur le réseau local ou depuis un fichier) */
+function sha256js(m){const P=[];for(let n=2;P.length<64;n++){let q=true;for(let i=2;i*i<=n;i++)if(n%i===0){q=false;break}if(q)P.push(n)}
+ const K=P.map(p=>(Math.cbrt(p)%1)*4294967296|0),H=P.slice(0,8).map(p=>(Math.sqrt(p)%1)*4294967296|0);
+ const l=m.length,L=((l+72)>>6)<<6,b=new Uint8Array(L);b.set(m);b[l]=128;const dv=new DataView(b.buffer);dv.setUint32(L-8,Math.floor(l/536870912));dv.setUint32(L-4,(l*8)>>>0);
+ const W=new Int32Array(64),r=(x,n)=>(x>>>n)|(x<<(32-n));
+ for(let o=0;o<L;o+=64){for(let i=0;i<16;i++)W[i]=dv.getInt32(o+i*4);for(let i=16;i<64;i++){const a=W[i-15],c=W[i-2];W[i]=(W[i-16]+(r(a,7)^r(a,18)^(a>>>3))+W[i-7]+(r(c,17)^r(c,19)^(c>>>10)))|0}
+  let [a,bb,c,d,e,f,g,h]=H;for(let i=0;i<64;i++){const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K[i]+W[i])|0,t2=((r(a,2)^r(a,13)^r(a,22))+((a&bb)^(a&c)^(bb&c)))|0;h=g;g=f;f=e;e=(d+t1)|0;d=c;c=bb;bb=a;a=(t1+t2)|0}
+  H[0]=(H[0]+a)|0;H[1]=(H[1]+bb)|0;H[2]=(H[2]+c)|0;H[3]=(H[3]+d)|0;H[4]=(H[4]+e)|0;H[5]=(H[5]+f)|0;H[6]=(H[6]+g)|0;H[7]=(H[7]+h)|0}
+ return H.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('')}
+const sha=async s=>{const m=new TextEncoder().encode('tracker:'+s);try{if(crypto?.subtle)return [...new Uint8Array(await crypto.subtle.digest('SHA-256',m))].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){}return sha256js(m)};
+const PIN_DEF='0000',pinOk=v=>/^\d{4,8}$/.test(v)&&v!==PIN_DEF;
+async function pinDefault(){if(S.pinHash)return;S.pinHash=await sha(PIN_DEF);S.pinMust=true;await saveSettings()}
 let LOCKED=false,hiddenAt=0;
-function lock(){if(!S.pinHash||LOCKED)return;LOCKED=true;const l=$('#lock');l.hidden=false;$('#pin').value='';$('#pinE').textContent='';setTimeout(()=>$('#pin').focus(),50)}
-$('#pinF').onsubmit=async e=>{e.preventDefault();if(await sha($('#pin').value)===S.pinHash){LOCKED=false;$('#lock').hidden=true}else{$('#pinE').textContent='Code incorrect';$('#pin').value=''}};
+/* tests automatisés uniquement : sur localhost, localStorage.__nopin='1' désactive le verrou */
+const NOPIN=(()=>{try{return ['localhost','127.0.0.1'].includes(location.hostname)&&localStorage.getItem('__nopin')==='1'}catch(e){return false}})();
+function lock(){if(!S.pinHash||LOCKED||NOPIN)return;LOCKED=true;const l=$('#lock');l.hidden=false;$('#pinF').hidden=false;$('#pinN').hidden=true;$('#pin').value='';$('#pinE').textContent=S.pinMust?'Premier lancement : saisissez le code par défaut 0000, puis choisissez votre propre code.':'';setTimeout(()=>$('#pin').focus(),50)}
+$('#pinF').onsubmit=async e=>{e.preventDefault();if(await sha($('#pin').value)===S.pinHash){if(S.pinMust){pinAsk();return}LOCKED=false;$('#lock').hidden=true}else{$('#pinE').textContent='Code incorrect';$('#pin').value=''}};
+function pinAsk(){$('#pinF').hidden=true;$('#pinN').hidden=false;$('#pin1').value=$('#pin2').value='';$('#pinNE').textContent='';setTimeout(()=>$('#pin1').focus(),50)}
+$('#pinN').onsubmit=async e=>{e.preventDefault();const v=$('#pin1').value,E=$('#pinNE');if(!/^\d{4,8}$/.test(v)){E.textContent='Le code doit contenir 4 à 8 chiffres';return}if(v===PIN_DEF){E.textContent='Le code 0000 n’est pas autorisé';return}if(v!==$('#pin2').value){E.textContent='Les deux codes ne correspondent pas';$('#pin2').value='';return}S.pinHash=await sha(v);S.pinMust=false;await saveSettings();$('#pinN').hidden=true;$('#pinF').hidden=false;LOCKED=false;$('#lock').hidden=true;toast('Code PIN enregistré');render()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>5*60e3)lock()});
 
 /* ================= guide des fiches papier ================= */
@@ -1856,7 +1872,7 @@ const HELP=[
 {id:'demarrer',t:'Premiers pas',h:`<p>L’application fonctionne sans réseau. Il faut seulement l’ouvrir <b>une première fois avec du réseau</b> pour qu’elle s’installe sur le téléphone (programmes, règles DHIS2, lecture des fiches scannées).</p>
 <ol><li>Ouvrez l’adresse de l’application dans Chrome, puis menu ⋮ › « Ajouter à l’écran d’accueil ». Elle s’ouvre ensuite comme une application.</li>
 <li>Onglet <b>Paramètres</b> : saisissez votre nom d’agent et votre unité d’organisation par défaut, puis « Enregistrer ».</li>
-<li>Activez un <b>code PIN</b> : les fiches contiennent des données de santé. Il est demandé à l’ouverture et après 5 minutes d’inactivité.</li></ol>
+<li>Au premier lancement, saisissez le <b>code PIN</b> par défaut <b>0000</b>, puis choisissez votre propre code (4 à 8 chiffres) : l’application l’exige avant toute saisie. Les fiches contiennent des données de santé, le code est donc toujours actif. Il est demandé à l’ouverture et après 5 minutes d’inactivité ; il se change dans Paramètres.</li></ol>
 <p>Les petits boutons <span class="ib" style="pointer-events:none">i</span> placés à côté d’un titre ou d’un champ expliquent à quoi il sert : touchez-les en cas de doute.</p>
 <p>En haut de l’écran, la pastille « En ligne / Hors ligne » indique l’état du réseau et le compteur donne le nombre de dossiers sur l’appareil. Les saisies restent sur le téléphone jusqu’à l’export ou la synchronisation Google Drive.</p>`},
 {id:'fiche',t:'Quelle fiche ouvrir ?',h:`<p>L’onglet <b>Quelle fiche ?</b> part de la fiche papier que vous avez en main. Tapez son nom (par exemple « listage », « suivi », « accident ») : l’écran indique où la saisir et propose un bouton « Ouvrir ».</p>
@@ -1938,7 +1954,7 @@ async function ocrCardFill(){if(!$('#ocrCard'))return;const own=(await get('kv',
 function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x[0]}">${esc(cleanLabel(x[1]))}</option>`).join('');
  a.innerHTML=`<h2 style="font-size:26px;margin-bottom:12px">Paramètres</h2>
  <div class="card"><div class="grid"><label class="f"><span class="l">Nom de l'agent de saisie</span><input class="i" id="ag" value="${esc(S.agent)}"></label><label class="f"><span class="l">Unité d'organisation par défaut</span>${ouSelect('ouDef',S.ou)}</label></div><button class="btn p s" id="sv">Enregistrer</button></div>
- <div class="card"><h3 style="font-size:18px">Code PIN de l'application</h3><p class="small mut">Les fiches contiennent des données de santé. Le code est demandé à l'ouverture et après 5 minutes d'inactivité. ${S.pinHash?'<b>Un code est actif.</b>':'Aucun code actif.'}</p><div class="row"><input class="i" style="max-width:200px" id="np" type="password" inputmode="numeric" placeholder="Nouveau code (4 à 8 chiffres)" maxlength="8"><button class="btn s" id="spin">${S.pinHash?'Changer':'Activer'}</button>${S.pinHash?'<button class="btn s d" id="rpin">Retirer</button>':''}</div></div>
+ <div class="card"><h3 style="font-size:18px">Code PIN de l'application</h3><p class="small mut">Les fiches contiennent des données de santé : le code est toujours actif. Il est demandé à l'ouverture et après 5 minutes d'inactivité. Le code par défaut 0000 doit être changé au premier lancement.</p><div class="row"><input class="i" style="max-width:200px" id="np" type="password" inputmode="numeric" autocomplete="off" placeholder="Nouveau code (4 à 8 chiffres)" maxlength="8"><input class="i" style="max-width:200px" id="np2" type="password" inputmode="numeric" autocomplete="off" placeholder="Confirmez le code" maxlength="8"><button class="btn s" id="spin">Changer le code</button></div></div>
  <div class="card"><h3 style="font-size:18px">Règles de programme DHIS2</h3><p class="small mut">${LOGIC?`${LOGIC.r.length} règles et ${LOGIC.v.length} variables chargées (export du ${esc((LOGIC.generated||'').slice(0,10))}).`:'Aucune règle chargée.'} Elles masquent les champs sans objet, rendent des champs obligatoires, calculent des valeurs et bloquent les incohérences.</p>
  <label class="chk" style="display:flex"><label><input type="checkbox" id="fix" ${S.fixRules?'checked':''}>Corriger les règles mal paramétrées dans DHIS2 (valeurs Oui/Non codées 0/1, codes d'options inexistants)</label>${ib('fixRules')}</label><p class="small mut">Voir ANALYSE_REGLES.md dans le dépôt pour la liste des règles concernées, à transmettre à l'administrateur DHIS2.</p></div>
  <div class="card"><h3 style="font-size:18px">Liens entre formulaires (parent → enfants)${ib('links')}</h3><p class="small mut">Depuis un dossier parent, on ajoute des dossiers enfants ; les champs indiqués sont recopiés.</p>
@@ -1954,8 +1970,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
  try{navigator.storage?.estimate?.().then(q=>{if(q&&q.quota)$('#quota')?.insertAdjacentText('beforeend',` Espace utilisé : ${(q.usage/1048576).toFixed(1)} Mo sur ${(q.quota/1048576).toFixed(0)} Mo.`)})}catch(e){}
  gCardBind();ocrCardFill();
  $('#sv').onclick=async()=>{S.agent=$('#ag').value.trim();S.ou=$('#ouDef').value;await saveSettings();toast('Paramètres enregistrés')};
- $('#spin').onclick=async()=>{const v=$('#np').value;if(!/^\d{4,8}$/.test(v)){toast('Le code doit contenir 4 à 8 chiffres');return}S.pinHash=await sha(v);await saveSettings();toast('Code PIN activé');render()};
- if($('#rpin'))$('#rpin').onclick=async()=>{if(!await confirmBox('Retirer le code PIN ? Toute personne ayant le téléphone pourra lire les fiches.','Retirer'))return;S.pinHash='';await saveSettings();render()};
+ $('#spin').onclick=async()=>{const v=$('#np').value;if(!/^\d{4,8}$/.test(v)){toast('Le code doit contenir 4 à 8 chiffres');return}if(v===PIN_DEF){toast('Le code 0000 n’est pas autorisé');return}if(v!==$('#np2').value){toast('Les deux codes ne correspondent pas');return}S.pinHash=await sha(v);S.pinMust=false;await saveSettings();toast('Code PIN changé');render()};
  $('#fix').onchange=async e=>{S.fixRules=e.target.checked;FNC.clear();await saveSettings();toast(S.fixRules?'Corrections activées':'Règles appliquées telles que paramétrées dans DHIS2')};
  a.querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{S.links=links().filter(l=>l.id!==b.dataset.dl);await saveSettings();render()});
  $('#lReset').onclick=async()=>{S.links=null;await saveSettings();render()};
@@ -1966,7 +1981,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v14';
+const APP_V='tracker-offline-v15';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}
@@ -1974,7 +1989,7 @@ async function checkUpd(){const b=$('#upd');try{const reg=await navigator.servic
  if(!newer&&ctl){const v=await new Promise(res=>{const ch=new MessageChannel();ch.port1.onmessage=e=>res(e.data);try{ctl.postMessage({type:'version'},[ch.port2])}catch(e){res(null)}setTimeout(()=>res(null),2000)});newer=!!v&&v!==APP_V}
  b.hidden=!newer}catch(e){b.hidden=true}}
 const net=()=>{const on=navigator.onLine;$('#net').classList.toggle('off',!on);$('#netT').textContent=on?'En ligne':'Hors ligne'};addEventListener('online',net);addEventListener('offline',net);net();
-(async()=>{await openDb();const saved=await loadState();if(S.pinHash)lock();
+(async()=>{await openDb();const saved=await loadState();await pinDefault();lock();
  try{const [c,o]=await Promise.all([fetch('config.json').then(r=>r.json()),fetch('ou.json').then(r=>r.json())]);OU=o;buildCfg(saved||c)}catch(e){if(saved)buildCfg(saved);else{$('#app').innerHTML='<div class="card err">Configuration introuvable. Ouvrez l’application une première fois avec du réseau.</div>';return}}
  try{buildLogic(await fetch('dhis2-logic.json').then(r=>r.json()))}catch(e){buildLogic(null)}
  await refresh();try{history.replaceState({v:VIEW},'')}catch(e){}render();
