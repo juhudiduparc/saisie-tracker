@@ -1060,21 +1060,26 @@ function paperMarks(P,anc,H){
    if(sq&&Math.hypot((sq.x0+sq.x1)/2-cx,(sq.y0+sq.y1)/2-cy)<.8*bw){const m=Math.max(2,Math.round((sq.x1-sq.x0)*.22));fill=inkRatio(P,sq.x0+m,sq.y0+m,sq.x1-m,sq.y1-m)}
    /* pas de carré retrouvé (case couverte par une grosse coche, ou position approchée) : pas de mesure de remplissage, la coche bleue décide */}
   const rs=a.circ&&rg[i]>=.06&&rg[i]>=2*Math.max(.01,rgMin)?rg[i]:0;
-  return {code:a.code,name:a.name,s:Math.max(a.n/(H*H),fill>=.18?fill*1.2:0,rs*1.5,rb[i]>=.05?rb[i]*2.5:0)}}).sort((a,b)=>b.s-a.s)}
+  return {code:a.code,name:a.name,s0:a.s0||0,s:Math.max(a.n/(H*H),fill>=.18?fill*1.2:0,rs*1.5,rb[i]>=.05?rb[i]*2.5:0)}}).sort((a,b)=>b.s-a.s)}
+/* retire d'une lecture les mots imprimés du formulaire (relevés sur la fiche vierge) : une zone mal découpée ne doit pas renvoyer un libellé */
+function dropPrinted(it,G){const voc=G._voc||(G._voc=new Set(G.printed));const nk=w=>norm(w).replace(/ /g,'');
+ const isP=w=>{const k=nk(w);if(k.length<3||/^\d+$/.test(k))return false;if(voc.has(k))return true;if(k.length<5)return false;for(const v of voc)if(Math.abs(v.length-k.length)<=2&&sim(v,k)>=.8)return true;return false};
+ const clean=s=>String(s||'').split(/\s+/).filter(w=>w&&!isP(w)).join(' ').trim();const val=it.f.os?it.val:clean(it.val),raw=clean(it.raw);
+ if(norm(val||raw).replace(/ /g,'').length<2)return null;return {...it,val,raw,disp:it.f.os?it.disp:val}}
 async function extractPaperGeo(R,t,only){const G=(await paperGeo())[t.paper.id];if(!G)return null;const reg=paperRegister(R,G);if(!reg)return null;
  try{await confLoad();await charModel()}catch(e){}let P=R.prep;if(!P&&R.blob){try{P=await prepImage(R.blob)}catch(e){P=null}}if(!P)return null;
  const H=Math.max(14,G.lh*reg.scale),out=[];
  for(const g of G.fields){const f=t.fields.find(x=>x.id===g.id);if(!f||only&&!only.has(f.id))continue;
-  if(g.opts){const anc=g.opts.filter(o=>o.word).map(o=>{const W=hRect(reg.H,o.word),B=o.box?hRect(reg.H,o.box):null;return {code:o.code,name:(f.pp.po||{})[o.code]||o.code,W,B,circ:g.circ,n:0,A:B?{x0:B.x0-.5*H,y0:B.y0-.4*H,x1:B.x1+.4*H,y1:B.y1+.55*H}:{x0:W.x0-1.9*H,y0:W.y0-.3*H,x1:W.x0+.4*H,y1:W.y1+.6*H}}});
-   if(anc.length<1)continue;const sb=paperMarks(P,anc,H);const thr=.06,top=sb[0],sec=sb[1]||{s:0};let val='',raw='',conf=0;
+  if(g.opts){const anc=g.opts.filter(o=>o.word).map(o=>{const W=hRect(reg.H,o.word),B=o.box?hRect(reg.H,o.box):null;return {code:o.code,name:(f.pp.po||{})[o.code]||o.code,W,B,circ:g.circ,n:0,s0:o.s0||0,A:B?{x0:B.x0-.5*H,y0:B.y0-.4*H,x1:B.x1+.4*H,y1:B.y1+.55*H}:{x0:W.x0-1.9*H,y0:W.y0-.3*H,x1:W.x0+.4*H,y1:W.y1+.6*H}}});
+   if(anc.length<1)continue;const sb=paperMarks(P,anc,H).map(o=>({...o,s:Math.max(0,o.s-(o.s0||0))})).sort((a,b)=>b.s-a.s);const thr=.06,top=sb[0],sec=sb[1]||{s:0};let val='',raw='',conf=0;
    if(g.multi){const pk=sb.filter(o=>o.s>=thr&&o.s>=.35*top.s);if(pk.length){val=pk.map(o=>o.code).join(',');raw=pk.map(o=>o.name).join(', ');conf=80}}
    else if(top.s>=thr&&(sec.s<thr||top.s>=2*sec.s)){val=top.code;raw=top.name;conf=top.s>=.15?90:72}
    else if(top.s>=thr){out.push({f,val:'',raw:sb.slice(0,2).map(o=>o.name).join(' ou '),sc:1,conf:30,disp:'',issues:[{f:f.id,lvl:'warn',t:'Plusieurs cases marquées',m:'choisir la bonne case'}],alts:sb.slice(0,2).map(o=>o.code),src:'case cochée',learn:null,cands:[]});continue}
    if(val){const issues=conf<80?[{f:f.id,lvl:'warn',t:'Case cochée peu nette',m:'vérifier la case cochée sur la fiche'}]:[];out.push({f,val,raw,sc:1,conf,disp:f.os?showVal(f,val):val,issues,alts:[],src:'case cochée',learn:null,cands:[]})}continue}
   const zones=g.parts?g.parts.map((z,i)=>z?{z,kind:(g.kinds||[])[i]||'name',i}:null).filter(Boolean):g.zone?[{z:g.zone,kind:g.kind||kindOf(f)}]:[];const parts=[];
-  for(const {z,kind,i} of zones){const zr=hRect(reg.H,z);/* la ligne d'écriture est celle de l'étiquette (bas de la zone) : la bande d'encre est cherchée à partir de là */const zone={x0:zr.x0,y0:zr.y0,x1:zr.x1,y1:zr.y1,cy:zr.y1-.85*H};if(inkCount(P,zone.x0,zone.y0,zone.x1,zone.y1)<Math.max(90,H*H*.15)){parts.push(null);continue}
+  for(const {z,kind,i} of zones){const zr=hRect(reg.H,z);/* la ligne d'écriture est celle de l'étiquette (bas de la zone) : la bande d'encre est cherchée à partir de là */const zone={x0:zr.x0,y0:zr.y0,x1:zr.x1,y1:zr.y1,cy:zr.y1-.85*H};const ink0=((g.ink0||[])[i||0]||0)*reg.scale*reg.scale;if(inkCount(P,zone.x0,zone.y0,zone.x1,zone.y1)<Math.max(90,H*H*.15,ink0+H*H*.2)){parts.push(null);continue}
    const ff=g.parts?{...f,id:f.id+'§'+i,vt:g.join==='dt'?(i?'TIME':'DATE'):'TEXT',os:null,pp:{kind}}:f;const cands=[];const lc=await zoneCands(P,ff,zone,kind,cands);
-   const it=pickCand(ff,cands,1,false,kind,lc);parts.push(it)}
+   let it=pickCand(ff,cands,1,false,kind,lc);if(it&&G.printed&&!['date','time'].includes(kind))it=dropPrinted(it,G);parts.push(it)}
   if(!g.parts){if(parts[0])out.push({...parts[0],f});continue}
   if(!parts.some(Boolean))continue;let val='',raw=parts.map(p=>p?p.raw||'':'').join(' ').trim();
   if(g.join==='dt'){const d=parts[0]&&parts[0].val,tm=parts[1]&&parts[1].val;val=d?d+'T'+(tm||'00:00')+':00':''}else val=parts.map(p=>p&&(p.val||p.raw)||'').filter(Boolean).join(' ');
@@ -1952,7 +1957,7 @@ function vSettings(a){const allAttrs=pid=>PROG[pid].a.map(x=>`<option value="${x
 
 /* ================= réseau, mise à jour, démarrage ================= */
 /* APP_V doit être identique à V dans sw.js : le bouton de mise à jour ne s'affiche que si une version plus récente est réellement disponible. */
-const APP_V='tracker-offline-v16';
+const APP_V='tracker-offline-v17';
 /* accès de test, uniquement sur la machine du développeur */
 if(location.hostname==='localhost')window.__t=src=>eval(src);
 async function checkUpd(){const b=$('#upd');try{const reg=await navigator.serviceWorker.getRegistration();if(!reg){b.hidden=true;return}

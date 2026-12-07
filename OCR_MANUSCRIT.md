@@ -146,3 +146,13 @@ Mesures sur 6 pages annotées (1 scan de notification, 2 photos de notification,
 | Texte libre manuscrit | 2/17 |
 
 Limites constatées : les mots entourés (« État de santé », symptômes) et certaines questions de la page 2 restent mal attribués ; les valeurs manuscrites sont encore peu fiables, car la zone découpée englobe souvent une partie du libellé imprimé ou de la ligne voisine. Les pages d'investigation mesurées sont aussi celles qui ont servi de référence : le score réel sur de nouvelles copies sera probablement plus bas. Toute valeur proposée doit être vérifiée par l'agent avant enregistrement.
+
+## Étalonnage sur les fiches vierges (version 17, décembre 2026)
+
+Les fiches vierges du COUSP (notification, investigation pages 1 à 3) servent désormais de « fond » pour chaque gabarit :
+
+- **vocabulaire imprimé** (`printed`) : les mots imprimés relevés sur la fiche vierge sont retirés des valeurs lues dans une zone de texte. Un libellé capté par une zone mal découpée (« Téléphone : », « Investigateur ») n'est plus proposé comme valeur ;
+- **encre de fond** (`ink0`) : quantité d'encre de chaque zone sur la fiche vierge (pointillés, libellés). Une zone n'est lue que si elle contient nettement plus d'encre que sur la fiche vierge ;
+- **score de fond des cases** (`s0`) : pour les deux cases dont le repérage capte du texte imprimé, le score mesuré à vide est soustrait.
+
+Résultat : sur les 4 fiches vierges, aucune valeur n'est plus proposée (11 fausses valeurs avant étalonnage). Sur les fiches remplies annotées, les cases passent à 68/88 sans recul ailleurs.
